@@ -1,14 +1,16 @@
-"""P3-08 migration 0010: Chinese canonical seed + backfill.
+"""P3-08 migration 0010 + P3-09 migration 0012: Chinese canonical seed +
+backfill.
 
-Covers: the 0010 migration is applied (head is 0011 after Phase C),
-the 21 Chinese
+Covers: the 0010 migration is applied (head is 0012 after migration
+0012), the 21 Chinese
 canonical ingredients + 39 aliases are seeded (with the expected
 category / zone / shelf life, mirroring the 0002 Vietnamese analogues),
+plus the 2 canonicals + 3 aliases of migration 0012 (鸡蛋 / 黄酒),
 the backfill assigns canonical_ingredient_id to Chinese
 recipe_ingredients rows (exact, alias, variant alias and
 prefix-with-suffix raw_names; one-off raw_names stay NULL), the
 backfill agrees with app.reconcile.resolve_canonical, and
-?ingredient=五花肉 / 排骨 / 姜 return the Chinese recipes.
+?ingredient=五花肉 / 排骨 / 姜 / 鸡蛋 / 黄酒 return the Chinese recipes.
 
 Runs against the disposable ``imsf_test`` database (same pattern as
 test_phase3_recipes.py). The backfill is exercised end-to-end through
@@ -118,6 +120,21 @@ EXPECTED_ALIASES = [
     ("白醋", "醋"), ("陈醋", "醋"), ("米醋", "醋"), ("香醋", "醋"),
 ]
 
+# (canonical_name, category, default_storage_zone,
+#  default_shelf_life_days) -- migration 0012 (P3-09, Lam 2026-12-03):
+# 鸡蛋 mirrors Trứng gà, 黄酒 mirrors 料酒.
+EXPECTED_NEW_CANONICALS = [
+    ("鸡蛋", "trứng", "fridge", 21),
+    ("黄酒", "gia vị", "pantry", 365),
+]
+
+# (alias, canonical_name) -- migration 0012: 花雕酒 is a type of 黄酒;
+# 蛋清 / 鸡蛋清 are forms of egg.
+EXPECTED_NEW_ALIASES = [
+    ("蛋清", "鸡蛋"), ("鸡蛋清", "鸡蛋"),
+    ("花雕酒", "黄酒"),
+]
+
 # Fixture recipes: (title, slug, [(raw_name, expected_canonical_or_None)])
 FIXTURE_RECIPES = [
     ("红烧肉测试", "test-p308-hongshaorou", [
@@ -125,7 +142,7 @@ FIXTURE_RECIPES = [
         ("生姜", "姜"),         # plan alias
         ("冰糖", "冰糖"),       # exact
         ("老抽", "老抽"),       # exact
-        ("黄酒", None),         # distinct wine, stays NULL
+        ("黄酒", "黄酒"),       # 0012: distinct wine is now a canonical
     ]),
     ("排骨汤测试", "test-p308-paigutang", [
         ("排骨", "排骨"),       # exact
@@ -141,6 +158,14 @@ FIXTURE_RECIPES = [
         ("水淀粉", "淀粉"),     # variant alias
         ("辣椒粉", "干辣椒"),   # prefix: alias 辣椒 opens 辣椒粉
         ("洋葱", None),         # not seeded, stays NULL
+    ]),
+    ("水煮鱼片测试", "test-p312-shuizhuyupian", [
+        ("鸡蛋", "鸡蛋"),       # 0012: exact
+        ("蛋清", "鸡蛋"),       # 0012: alias
+        ("鸡蛋清", "鸡蛋"),     # 0012: alias
+        ("黄酒", "黄酒"),       # 0012: exact
+        ("花雕酒", "黄酒"),     # 0012: alias
+        ("白酒", None),         # distinct drink, stays NULL
     ]),
 ]
 
@@ -177,7 +202,7 @@ def test_db():
 @pytest.fixture(scope="module")
 def cn_seed_db(test_db):
     """End-to-end backfill: downgrade to 0008, insert Chinese recipes
-    with canonical NULL, upgrade to head (0010 seeds + backfills)."""
+    with canonical NULL, upgrade to head (0010 + 0012 seed + backfill)."""
     from alembic import command
 
     cfg = _alembic_cfg()
@@ -230,12 +255,12 @@ def _canonical_name(engine, ingredient_id):
 
 # --- migration gate ----------------------------------------------------------
 
-def test_migration_0011_is_head(test_db):
+def test_migration_0012_is_head(test_db):
     with test_db.connect() as conn:
         version = conn.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0011"
+    assert version == "0012"
 
 
 def test_seed_21_cn_ingredients(test_db):
@@ -253,11 +278,24 @@ def test_seed_21_cn_ingredients(test_db):
     assert len(rows) == 21
     assert sorted(rows) == sorted(EXPECTED_CANONICALS)
     with test_db.connect() as conn:
+        new_rows = conn.execute(
+            text(
+                "SELECT canonical_name, category,"
+                " default_storage_zone, default_shelf_life_days"
+                " FROM master_ingredients"
+                " WHERE canonical_name = ANY(:names)"
+                " ORDER BY canonical_name"
+            ),
+            {"names": [n for n, _, _, _ in EXPECTED_NEW_CANONICALS]},
+        ).fetchall()
+    assert len(new_rows) == 2
+    assert sorted(new_rows) == sorted(EXPECTED_NEW_CANONICALS)
+    with test_db.connect() as conn:
         total = conn.execute(
             text("SELECT COUNT(*) FROM master_ingredients")
         ).scalar_one()
-    # 20 Vietnamese (0002) + 21 Chinese (0010).
-    assert total == 41
+    # 20 Vietnamese (0002) + 21 Chinese (0010) + 2 (0012).
+    assert total == 43
 
 
 def test_seed_39_aliases(test_db):
@@ -270,15 +308,16 @@ def test_seed_39_aliases(test_db):
                 " ON m.id = a.master_ingredient_id"
                 " WHERE m.canonical_name = ANY(:names)"
             ),
-            {"names": [n for n, _, _, _ in EXPECTED_CANONICALS]},
+            {"names": [n for n, _, _, _ in EXPECTED_CANONICALS]
+             + [n for n, _, _, _ in EXPECTED_NEW_CANONICALS]},
         ).fetchall()
-    assert sorted(rows) == sorted(EXPECTED_ALIASES)
+    assert sorted(rows) == sorted(EXPECTED_ALIASES + EXPECTED_NEW_ALIASES)
     # The 10 brand aliases (0004) are untouched.
     with test_db.connect() as conn:
         total = conn.execute(
             text("SELECT COUNT(*) FROM master_ingredient_aliases")
         ).scalar_one()
-    assert total == 10 + 39
+    assert total == 10 + 39 + 3
 
 
 # --- backfill ------------------------------------------------------------------
@@ -400,8 +439,10 @@ def test_ingredient_filter_finds_cn_recipes(cn_seed_db):
         ("姜", ["test-p308-hongshaorou", "test-p308-paigutang"]),
         ("葱", ["test-p308-paigutang"]),
         ("油", ["test-p308-suanrong"]),
+        ("鸡蛋", ["test-p312-shuizhuyupian"]),
+        ("黄酒", ["test-p308-hongshaorou", "test-p312-shuizhuyupian"]),
+        ("白酒", []),   # distinct drink, never seeded
         ("香叶", []),   # one-off, never seeded
-        ("黄酒", []),   # distinct wine, never seeded
     ]
     for ingredient, expected_slugs in cases:
         r = client.get("/api/v2/recipes",

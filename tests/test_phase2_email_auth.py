@@ -373,8 +373,8 @@ def test_wechat_login_still_present_503(monkeypatch):
 
 # NOTE (Phase 3 blog): this gate tracks alembic HEAD, not a fixed
 # revision -- it was "0008" until migration 0010 landed;
-# 0011 (Phase C admin) is the new head.
-def test_migration_0011_gate(test_db):
+# 0012 (P3-09 egg + wine canonical seed) is the new head.
+def test_migration_0012_gate(test_db):
     from alembic import command
     from alembic.config import Config
 
@@ -391,7 +391,7 @@ def test_migration_0011_gate(test_db):
         engine.dispose()
         return rev
 
-    assert current() == "0011"
+    assert current() == "0012"
     command.downgrade(cfg, "base")
     assert current() is None
     engine = sa.create_engine(_test_url())
@@ -409,4 +409,4 @@ def test_migration_0011_gate(test_db):
     assert tables == 0
     assert users == 0
     command.upgrade(cfg, "head")
-    assert current() == "0011"
+    assert current() == "0012"
