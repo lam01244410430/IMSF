@@ -22,6 +22,7 @@ import { MaintenancePage } from './pages/app/Maintenance'
 import { MinePage } from './pages/app/Mine'
 import { ReceiptDetailPage } from './pages/app/ReceiptDetail'
 import { ReceiptsPage } from './pages/app/Receipts'
+import { ShoppingPage } from './pages/app/Shopping'
 import { SpendingPage } from './pages/app/Spending'
 import { TransactionsPage } from './pages/app/Transactions'
 import { UploadPage } from './pages/app/Upload'
@@ -57,7 +58,7 @@ import { ThemeProvider } from './lib/ThemeProvider'
  * /app/receipts and /app/receipts/:id are NOT in the sidebar; they are
  * reached from the upload page and from receipt rows.
  * /app/maintenance is NOT in the sidebar; it is linked from 我的.
- * Shopping lists are NOT built in this wave (no route in §3.2).
+ * /app/shopping is in the desktop sidebar and linked from recipe pages.
  *
  * /admin/* (Dashboard Phase C, plan §4 + contract §5): the admin
  * dashboard — own shell (AdminShell), NOT the user AppShell, with a
@@ -104,6 +105,7 @@ export function AppRoutes() {
         <Route path="fridge" element={<FridgePage />} />
         <Route path="transactions" element={<TransactionsPage />} />
         <Route path="spending" element={<SpendingPage />} />
+        <Route path="shopping" element={<ShoppingPage />} />
         <Route path="maintenance" element={<MaintenancePage />} />
         <Route path="receipts" element={<ReceiptsPage />} />
         <Route path="receipts/:id" element={<ReceiptDetailPage />} />

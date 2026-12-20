@@ -573,6 +573,14 @@ def test_shopping_list_patch_delete_and_items(db_engine):
         json={"amount": 1.5, "unit": "kg"}, headers=SERVICE_HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["amount"] == 1.5
+    # Explicit null clears optional amount/unit (the web editor relies on
+    # null being distinct from an omitted field).
+    r = client.patch(
+        f"/api/v2/shopping-lists/{lid}/items/{item_b['id']}",
+        json={"amount": None, "unit": None}, headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert r.json()["amount"] is None
+    assert r.json()["unit"] is None
     # Item PATCH with nothing -> 400; unknown item -> 404.
     assert client.patch(
         f"/api/v2/shopping-lists/{lid}/items/{item_b['id']}",

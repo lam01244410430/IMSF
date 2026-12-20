@@ -5,6 +5,7 @@
  * var(--im-accent-text)).
  * Rendered at 20px from a 24px viewBox; stroke 1.5px.
  */
+import cartUrl from '../assets/icons/cart.svg'
 import editUrl from '../assets/icons/edit.svg'
 import fridgeUrl from '../assets/icons/fridge.svg'
 import homeUrl from '../assets/icons/home.svg'
@@ -12,7 +13,7 @@ import listUrl from '../assets/icons/list.svg'
 import mineUrl from '../assets/icons/mine.svg'
 import recipesUrl from '../assets/icons/recipes.svg'
 
-export type IconName = 'home' | 'fridge' | 'recipes' | 'mine' | 'edit' | 'list'
+export type IconName = 'home' | 'fridge' | 'recipes' | 'mine' | 'edit' | 'list' | 'cart'
 
 const ICON_URLS: Record<IconName, string> = {
   home: homeUrl,
@@ -21,6 +22,7 @@ const ICON_URLS: Record<IconName, string> = {
   mine: mineUrl,
   edit: editUrl,
   list: listUrl,
+  cart: cartUrl,
 }
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {

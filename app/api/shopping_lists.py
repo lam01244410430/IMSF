@@ -388,8 +388,8 @@ def patch_shopping_list_item(list_id: uuid.UUID,
         if not row:
             raise HTTPException(
                 status_code=404, detail="Shopping list item not found")
-        if (body.checked is None and body.amount is None
-                and body.unit is None):
+        fields = body.model_fields_set
+        if not fields:
             raise HTTPException(status_code=400,
                                 detail="Nothing to update")
         if body.amount is not None and body.amount <= 0:
@@ -397,13 +397,13 @@ def patch_shopping_list_item(list_id: uuid.UUID,
                                 detail="amount must be > 0")
         sets: list[str] = []
         params: dict = {"iid": item_id}
-        if body.checked is not None:
+        if "checked" in fields:
             sets.append("checked=:checked")
             params["checked"] = body.checked
-        if body.amount is not None:
+        if "amount" in fields:
             sets.append("amount=:amount")
             params["amount"] = body.amount
-        if body.unit is not None:
+        if "unit" in fields:
             sets.append("unit=:unit")
             params["unit"] = body.unit
         sets.append("updated_at=now()")
