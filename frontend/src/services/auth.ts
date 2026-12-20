@@ -97,6 +97,9 @@ export function setStoredHouseholdId(id: string): void {
 export function setTokens(accessToken: string, refreshToken: string): void {
   storageSet(STORAGE_KEYS.access, accessToken)
   storageSet(STORAGE_KEYS.refresh, refreshToken)
+  // Đăng nhập mới sau forced logout phải mở lại một lần báo session-expired
+  // cho vòng auth tiếp theo; flag chỉ chặn notify lặp trong cùng một session.
+  sessionExpiredNotified = false
 }
 
 export function setAccessToken(accessToken: string): void {

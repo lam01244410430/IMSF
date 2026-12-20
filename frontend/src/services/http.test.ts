@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { taroMock, __resetTaroStorage } from '../test/taroMock'
 import { request } from './http'
 import { ApiError } from './errors'
-import { STORAGE_KEYS, setSessionExpiredHandler } from './auth'
+import { STORAGE_KEYS, setSessionExpiredHandler, setTokens } from './auth'
 
 function mockOk(data: unknown, statusCode = 200) {
   return { statusCode, data, header: {} }
@@ -93,6 +93,18 @@ describe('request — 401 + refresh single-flight', () => {
     expect(taroMock.getStorageSync(STORAGE_KEYS.refresh)).toBe('')
     expect(handler).toHaveBeenCalledTimes(1)
     expect(taroMock.request).toHaveBeenCalledTimes(1)
+  })
+
+  it('đăng nhập lại sau forced logout reset one-time flag → disable lần sau vẫn báo session expired', async () => {
+    const handler = vi.fn()
+    setSessionExpiredHandler(handler)
+    taroMock.request.mockResolvedValue(mockOk({ detail: 'Account disabled' }, 403))
+    await expect(request('/fridge?household_id=h-1')).rejects.toMatchObject({ status: 403 })
+    expect(handler).toHaveBeenCalledTimes(1)
+
+    setTokens('access-second', 'refresh-second')
+    await expect(request('/fridge?household_id=h-1')).rejects.toMatchObject({ status: 403 })
+    expect(handler).toHaveBeenCalledTimes(2)
   })
 
   it('403 do mất quyền household KHÔNG phải account disabled → không xóa session', async () => {
