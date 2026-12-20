@@ -99,6 +99,23 @@ describe('request — 401 + refresh single-flight', () => {
     expect(taroMock.request).toHaveBeenCalledTimes(1)
   })
 
+  it('access hết hạn rồi refresh trả Account disabled → vẫn xóa household', async () => {
+    const handler = vi.fn()
+    setSessionExpiredHandler(handler)
+    taroMock.setStorageSync(STORAGE_KEYS.household, 'h-stale')
+    taroMock.request.mockImplementation((opts: { url: string }) => {
+      if (opts.url.includes('/auth/refresh')) {
+        return Promise.resolve(mockOk({ detail: 'Account disabled' }, 403))
+      }
+      return Promise.resolve(mockOk({ detail: 'expired' }, 401))
+    })
+    await expect(request('/fridge?household_id=h-1')).rejects.toMatchObject({ status: 401 })
+    expect(taroMock.getStorageSync(STORAGE_KEYS.access)).toBe('')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.refresh)).toBe('')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('')
+    expect(handler).toHaveBeenCalledTimes(1)
+  })
+
   it('đăng nhập lại sau forced logout reset one-time flag → disable lần sau vẫn báo session expired', async () => {
     const handler = vi.fn()
     setSessionExpiredHandler(handler)

@@ -100,8 +100,9 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
         refreshed = true
         try {
           await refreshAccessToken()
-        } catch {
+        } catch (refreshErr) {
           clearTokens()
+          if (isAccountDisabledError(refreshErr)) clearStoredHouseholdId()
           notifySessionExpired()
           throw err
         }

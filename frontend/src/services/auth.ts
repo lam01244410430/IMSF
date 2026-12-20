@@ -198,7 +198,7 @@ export async function refreshAccessToken(): Promise<string> {
       throw new ApiError(0, apiErrorToZh(0))
     }
     if (res.statusCode !== 200) {
-      throw new ApiError(res.statusCode, apiErrorToZh(res.statusCode))
+      throw new ApiError(res.statusCode, apiErrorToZh(res.statusCode), '', res.data)
     }
     const access = (res.data as { access_token?: string } | null)?.access_token
     if (!access) throw new ApiError(401, apiErrorToZh(401))
