@@ -5,7 +5,11 @@
  * in-memory là isLoggedIn.
  */
 import { create } from 'zustand'
-import { getStoredHouseholdId, setStoredHouseholdId } from '../services/auth'
+import {
+  getStoredHouseholdId,
+  isLoggedIn as hasStoredAccessToken,
+  setStoredHouseholdId,
+} from '../services/auth'
 import type { AuthUser, HouseholdSummary } from '../services/auth'
 
 interface SessionState {
@@ -23,7 +27,7 @@ export const useSessionStore = create<SessionState>()((set) => ({
   households: [],
   // last-used household từ storage (nếu có) — khởi tạo khi app load.
   currentHouseholdId: getStoredHouseholdId(),
-  isLoggedIn: false,
+  isLoggedIn: hasStoredAccessToken(),
   setSession: (user, households) => {
     // Ưu tiên last-used từ storage, nếu không thì household đầu tiên (§8.4).
     const current = getStoredHouseholdId() ?? households[0]?.id ?? null
