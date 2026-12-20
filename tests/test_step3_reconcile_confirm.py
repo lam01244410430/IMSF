@@ -621,6 +621,31 @@ def test_reprocess_rejects_inconsistent_inventory_side_effect(
     assert len(after["lines"]) == len(before["lines"])
 
 
+def test_reprocess_enqueue_failure_restores_lines_and_state(
+        db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    before = get_detail(rid)
+
+    class BrokenRedis:
+        def rpush(self, *_args, **_kwargs):
+            raise RuntimeError("redis unavailable")
+
+    monkeypatch.setattr("app.api.receipts.get_redis", lambda: BrokenRedis())
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 503, r.text
+
+    after = get_detail(rid)
+    assert after["status"] == before["status"]
+    assert after["error_message"] == before["error_message"]
+    assert after["ocr_raw_text"] == before["ocr_raw_text"]
+    assert after["processed_at"] == before["processed_at"]
+    assert after["processing_started_at"] == before["processing_started_at"]
+    assert [ln["id"] for ln in after["lines"]] == [
+        ln["id"] for ln in before["lines"]]
+
+
 def test_reprocess_missing_image_rolls_back_reset(db_engine, monkeypatch):
     rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
     assert status == "needs_review"

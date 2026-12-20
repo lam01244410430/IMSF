@@ -294,8 +294,9 @@ def reprocess_receipt(receipt_id: uuid.UUID,
     engine = get_engine()
     with engine.begin() as conn:
         row = conn.execute(
-            text("SELECT household_id, status FROM receipts WHERE id=:rid"
-                 " FOR UPDATE"),
+            text("SELECT household_id, status, ocr_raw_text, error_message,"
+                 " processed_at, processing_started_at"
+                 " FROM receipts WHERE id=:rid FOR UPDATE"),
             {"rid": receipt_id},
         ).first()
         if not row:
@@ -322,6 +323,15 @@ def reprocess_receipt(receipt_id: uuid.UUID,
                 status_code=409,
                 detail="Cannot reprocess a receipt that already created"
                        " inventory or ledger entries")
+        line_rows = [
+            dict(r._mapping)
+            for r in conn.execute(
+                text("SELECT id, line_no, raw_name, quantity, unit, price,"
+                     " currency, canonical_ingredient_id, is_stock_item"
+                     " FROM receipt_lines WHERE receipt_id=:rid"),
+                {"rid": receipt_id},
+            ).all()
+        ]
         conn.execute(
             text("DELETE FROM receipt_lines WHERE receipt_id=:rid"),
             {"rid": receipt_id},
@@ -343,10 +353,41 @@ def reprocess_receipt(receipt_id: uuid.UUID,
                 status_code=409,
                 detail="Receipt image file is missing; upload the receipt"
                        " again")
-    get_redis().rpush(QUEUE_KEY, json.dumps({
-        "receipt_id": str(receipt_id), "household_id": str(household_id),
-        "image_path": str(candidates[0]), "attempts": 0,
-    }))
+    try:
+        get_redis().rpush(QUEUE_KEY, json.dumps({
+            "receipt_id": str(receipt_id), "household_id": str(household_id),
+            "image_path": str(candidates[0]), "attempts": 0,
+        }))
+    except Exception as exc:
+        # Redis is outside the DB transaction, so compensate explicitly:
+        # restore the review state and exact line ids before returning an
+        # error. Otherwise a rejected enqueue would strand the receipt in
+        # pending with no job and no retry path.
+        with engine.begin() as conn:
+            restored = conn.execute(
+                text("UPDATE receipts SET status=:status,"
+                     " ocr_raw_text=:ocr, error_message=:error,"
+                     " processed_at=:processed,"
+                     " processing_started_at=:started, updated_at=now()"
+                     " WHERE id=:rid AND status='pending'"),
+                {"status": row[1], "ocr": row[2], "error": row[3],
+                 "processed": row[4], "started": row[5], "rid": receipt_id},
+            ).rowcount
+            if restored:
+                for line in line_rows:
+                    conn.execute(
+                        text("INSERT INTO receipt_lines (id, receipt_id,"
+                             " line_no, raw_name, quantity, unit, price,"
+                             " currency, canonical_ingredient_id,"
+                             " is_stock_item)"
+                             " VALUES (:id, :rid, :line_no, :raw_name,"
+                             " :quantity, :unit, :price, :currency,"
+                             " :canonical_ingredient_id, :is_stock_item)"),
+                        {**line, "rid": receipt_id},
+                    )
+        raise HTTPException(
+            status_code=503,
+            detail="Could not queue receipt reprocessing") from exc
     return {"id": str(receipt_id), "status": "pending"}
 
 
