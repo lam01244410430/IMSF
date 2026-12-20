@@ -94,6 +94,10 @@ export function setStoredHouseholdId(id: string): void {
   storageSet(STORAGE_KEYS.household, id)
 }
 
+export function clearStoredHouseholdId(): void {
+  storageRemove(STORAGE_KEYS.household)
+}
+
 export function setTokens(accessToken: string, refreshToken: string): void {
   storageSet(STORAGE_KEYS.access, accessToken)
   storageSet(STORAGE_KEYS.refresh, refreshToken)
@@ -106,10 +110,11 @@ export function setAccessToken(accessToken: string): void {
   storageSet(STORAGE_KEYS.access, accessToken)
 }
 
-/** Xóa cả hai token (refresh fail → màn login, §8.4). */
+/** Xóa auth state cục bộ (refresh fail/account disabled → màn login, §8.4). */
 export function clearTokens(): void {
   storageRemove(STORAGE_KEYS.access)
   storageRemove(STORAGE_KEYS.refresh)
+  storageRemove(STORAGE_KEYS.household)
 }
 
 export function logout(): void {

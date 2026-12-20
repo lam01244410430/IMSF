@@ -84,13 +84,15 @@ describe('request — 401 + refresh single-flight', () => {
     expect(handler).toHaveBeenCalledTimes(1)
   })
 
-  it('403 Account disabled → xóa token + báo session expired, không refresh loop', async () => {
+  it('403 Account disabled → xóa token + household + báo session expired, không refresh loop', async () => {
     const handler = vi.fn()
     setSessionExpiredHandler(handler)
+    taroMock.setStorageSync(STORAGE_KEYS.household, 'h-stale')
     taroMock.request.mockResolvedValue(mockOk({ detail: 'Account disabled' }, 403))
     await expect(request('/fridge?household_id=h-1')).rejects.toMatchObject({ status: 403 })
     expect(taroMock.getStorageSync(STORAGE_KEYS.access)).toBe('')
     expect(taroMock.getStorageSync(STORAGE_KEYS.refresh)).toBe('')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('')
     expect(handler).toHaveBeenCalledTimes(1)
     expect(taroMock.request).toHaveBeenCalledTimes(1)
   })
