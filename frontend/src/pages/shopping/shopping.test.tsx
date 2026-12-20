@@ -251,9 +251,10 @@ describe('Shopping page', () => {
 
   it('refresh thay open list trong lúc confirm → complete vẫn nhắm đúng list đã xác nhận', async () => {
     let lists: ShoppingList[] = [openList, doneList]
-    const completed = { ...openList, status: 'done' as const, completed_at: '2026-12-20T10:00:00Z' }
     taroMock.request.mockImplementation(async (opts: { url: string; method?: string }) => {
-      if (opts.method === 'POST' && opts.url.includes('/complete')) return { statusCode: 200, data: completed }
+      if (opts.method === 'POST' && opts.url.includes('/complete')) {
+        return { statusCode: 409, data: { detail: 'Shopping list is already done' } }
+      }
       if (opts.url.includes('/api/v2/shopping-lists')) return { statusCode: 200, data: lists }
       return { statusCode: 200, data: [] }
     })
@@ -283,6 +284,7 @@ describe('Shopping page', () => {
     expect(taroMock.request).not.toHaveBeenCalledWith(
       expect.objectContaining({ url: expect.stringContaining('/list-replacement/complete') }),
     )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('không có open list → empty state tạo list mới', async () => {

@@ -282,7 +282,14 @@ export default function Shopping() {
       setCompleteTargetId(null)
       showToast('购物清单已完成', 'success')
     },
-    onError: (error) => notifyActionError(error, (message) => showToast(message, 'error')),
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        // Target đã done từ thiết bị khác: dialog confirm không còn hành động
+        // hợp lệ nào, đóng luôn thay vì để user bấm lại vào ngõ cụt.
+        setCompleteTargetId(null)
+      }
+      notifyActionError(error, (message) => showToast(message, 'error'))
+    },
   })
 
   const anyBusy =
