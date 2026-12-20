@@ -192,8 +192,9 @@ xóa dòng bị bỏ khỏi payload và nhận `canonical_name` để map master
   household, detail có one-tap `生成购物清单` qua `POST /shopping-lists/from-recipe`;
   409 vì đã có open list vẫn mở trang shopping thay vì ngõ cụt.
 - **Shopping:** `/pages/shopping/index` dùng shopping-list API thật: một open
-  list/household, thêm item, switch checked, sửa amount/unit qua dialog (explicit
-  null khi xóa optional), xóa có confirm, complete terminal có confirm, done
+  list/household, thêm item, switch checked, sửa amount/unit qua dialog (client
+  dùng PUT alias vì wx.request không hỗ trợ PATCH; explicit null khi xóa optional),
+  xóa có confirm, complete terminal có confirm, done
   history chỉ đọc và link về source recipe khi có. Entry nằm trong Mine;
   pull-to-refresh + skeleton/error/empty/login/no-household states theo pattern fridge.
 - **Trang khác:** mine

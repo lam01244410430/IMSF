@@ -94,12 +94,12 @@ describe('shopping-list API paths', () => {
     )
   })
 
-  it('patchShoppingListItem: PATCH field presence, explicit null được giữ', async () => {
+  it('patchShoppingListItem: PUT field presence, explicit null được giữ', async () => {
     taroMock.request.mockResolvedValue({ statusCode: 200, data: item })
     await patchShoppingListItem('list-1', 'item-1', { checked: true, amount: null, unit: null })
     expect(taroMock.request).toHaveBeenCalledWith(
       expect.objectContaining({
-        method: 'PATCH',
+        method: 'PUT',
         url: expect.stringContaining('/api/v2/shopping-lists/list-1/items/item-1'),
         data: { checked: true, amount: null, unit: null },
       }),

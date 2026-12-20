@@ -489,6 +489,29 @@ def test_shopping_list_complete_flow(db_engine):
     assert len(lists) == 1 and lists[0]["id"] != lid
 
 
+def test_shopping_item_put_alias_for_wechat_transport(db_engine):
+    hid = mk_household()
+    r = client.post("/api/v2/shopping-lists", json={"household_id": hid},
+                    headers=SERVICE_HEADERS)
+    lid = r.json()["id"]
+    r = client.post(f"/api/v2/shopping-lists/{lid}/items",
+                    json={"raw_name": "Trứng gà", "amount": 1, "unit": "hộp"},
+                    headers=SERVICE_HEADERS)
+    item_id = r.json()["id"]
+
+    # wx.request không có PATCH trong tập method hợp lệ; PUT là alias cùng
+    # patch semantics, gồm cả explicit-null để xóa optional amount/unit.
+    r = client.put(f"/api/v2/shopping-lists/{lid}/items/{item_id}",
+                   json={"checked": True}, headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert r.json()["checked"] is True
+    r = client.put(f"/api/v2/shopping-lists/{lid}/items/{item_id}",
+                   json={"amount": None, "unit": None}, headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert r.json()["amount"] is None
+    assert r.json()["unit"] is None
+
+
 def test_second_open_list_409(db_engine):
     hid, rid = _seed_recipe_household(db_engine)
     r = client.post("/api/v2/shopping-lists", json={"household_id": hid},

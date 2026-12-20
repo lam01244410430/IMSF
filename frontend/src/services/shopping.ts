@@ -79,9 +79,11 @@ export function patchShoppingListItem(
   itemId: string,
   body: ShoppingListItemPatchInput,
 ): Promise<ShoppingListItem> {
+  // wx.request không hỗ trợ PATCH; backend expose PUT alias với cùng
+  // field-presence semantics (omitted giữ nguyên, explicit null xóa).
   return request<ShoppingListItem>(
     `/shopping-lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`,
-    { method: 'PATCH', body },
+    { method: 'PUT', body },
   )
 }
 

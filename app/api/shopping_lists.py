@@ -10,7 +10,8 @@
 - POST /api/v2/shopping-lists/from-recipe: same generation, defined
   BEFORE the /{id} routes so "from-recipe" is never read as an id.
 - GET / PATCH / DELETE /api/v2/shopping-lists/{id}; item add / patch /
-  delete; POST /{id}/complete. open -> done is terminal (§5.2).
+  delete; POST /{id}/complete. open -> done is terminal (§5.2). Item
+  PATCH cũng có alias PUT vì `wx.request` của WeChat không hỗ trợ PATCH.
 
 Shared generation rule (_generate_items_from_recipe): for each
 recipe_ingredient with a canonical_ingredient_id, sum the household's
@@ -388,6 +389,7 @@ def add_shopping_list_item(list_id: uuid.UUID,
                             body.raw_name, body.amount, body.unit)
 
 
+@router.put("/{list_id}/items/{item_id}")
 @router.patch("/{list_id}/items/{item_id}")
 def patch_shopping_list_item(list_id: uuid.UUID,
                              item_id: uuid.UUID,

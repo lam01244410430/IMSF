@@ -105,9 +105,9 @@ describe('Shopping page', () => {
     expect(screen.queryByLabelText('勾选 番茄')).toBeNull()
   })
 
-  it('bấm switch → PATCH checked và cập nhật item thật từ response', async () => {
+  it('bấm switch → PUT checked và cập nhật item thật từ response', async () => {
     taroMock.request.mockImplementation(async (opts: { url: string; method?: string; data?: unknown }) => {
-      if (opts.method === 'PATCH' && opts.url.includes('/items/item-1')) {
+      if (opts.method === 'PUT' && opts.url.includes('/items/item-1')) {
         expect(opts.data).toEqual({ checked: true })
         return { statusCode: 200, data: { ...egg, checked: true } }
       }
@@ -120,7 +120,7 @@ describe('Shopping page', () => {
     await waitFor(() =>
       expect(taroMock.request).toHaveBeenCalledWith(
         expect.objectContaining({
-          method: 'PATCH',
+          method: 'PUT',
           url: expect.stringContaining('/api/v2/shopping-lists/list-open/items/item-1'),
           data: { checked: true },
         }),
@@ -169,9 +169,9 @@ describe('Shopping page', () => {
     )
   })
 
-  it('edit amount/unit → PATCH chỉ field thay đổi', async () => {
+  it('edit amount/unit → PUT chỉ field thay đổi', async () => {
     taroMock.request.mockImplementation(async (opts: { url: string; method?: string; data?: unknown }) => {
-      if (opts.method === 'PATCH' && opts.url.includes('/items/item-1')) {
+      if (opts.method === 'PUT' && opts.url.includes('/items/item-1')) {
         return { statusCode: 200, data: { ...egg, ...(opts.data as object) } }
       }
       if (opts.url.includes('/api/v2/shopping-lists')) return { statusCode: 200, data: [openList, doneList] }
@@ -186,7 +186,7 @@ describe('Shopping page', () => {
     await waitFor(() =>
       expect(taroMock.request).toHaveBeenCalledWith(
         expect.objectContaining({
-          method: 'PATCH',
+          method: 'PUT',
           url: expect.stringContaining('/api/v2/shopping-lists/list-open/items/item-1'),
           data: { amount: 3.25 },
         }),
