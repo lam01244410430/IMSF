@@ -14,9 +14,11 @@ export interface EmptyStateProps {
   body: string
   actionLabel?: string
   onAction?: () => void
+  actionDisabled?: boolean
+  actionLoading?: boolean
 }
 
-export default function EmptyState({ icon, title, body, actionLabel, onAction }: EmptyStateProps) {
+export default function EmptyState({ icon, title, body, actionLabel, onAction, actionDisabled, actionLoading }: EmptyStateProps) {
   return (
     <View
       style={{
@@ -49,7 +51,7 @@ export default function EmptyState({ icon, title, body, actionLabel, onAction }:
       <Text style={{ fontSize: 14, color: tokens.color.onSurfaceVariant, textAlign: 'center' }}>{body}</Text>
       {actionLabel && onAction ? (
         <View style={{ marginTop: 4 }}>
-          <Button variant='primary' onClick={onAction}>
+          <Button variant='primary' disabled={actionDisabled} loading={actionLoading} onClick={onAction}>
             {actionLabel}
           </Button>
         </View>

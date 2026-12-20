@@ -188,7 +188,14 @@ xóa dòng bị bỏ khỏi payload và nhận `canonical_name` để map master
   likes; refresh lỗi giữ cached data); detail `/pages/recipe/index?id=` hiện
   cover, metadata, category/difficulty/taste, author/source credit,
   description, ingredients và steps; like/save là POST idempotent khi đã
-  login, anonymous vẫn đọc public detail và thấy CTA login.
+  login, anonymous vẫn đọc public detail và thấy CTA login. Khi user có
+  household, detail có one-tap `生成购物清单` qua `POST /shopping-lists/from-recipe`;
+  409 vì đã có open list vẫn mở trang shopping thay vì ngõ cụt.
+- **Shopping:** `/pages/shopping/index` dùng shopping-list API thật: một open
+  list/household, thêm item, switch checked, sửa amount/unit qua dialog (explicit
+  null khi xóa optional), xóa có confirm, complete terminal có confirm, done
+  history chỉ đọc và link về source recipe khi có. Entry nằm trong Mine;
+  pull-to-refresh + skeleton/error/empty/login/no-household states theo pattern fridge.
 - **Trang khác:** mine
   (household name/role/currency/timezone/locale chỉ đọc + switcher nếu >1 +
   logout — KHÔNG có số thành viên vì API không trả); login (wx.login →

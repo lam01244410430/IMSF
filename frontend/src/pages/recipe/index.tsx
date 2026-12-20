@@ -13,7 +13,7 @@ import Icon from '../../ui/primitives/Icon'
 import Skeleton from '../../ui/primitives/Skeleton'
 import { showToast } from '../../ui/primitives/Toast'
 import { tokens } from '../../ui/tokens'
-import { goBackOrRecipes, goLogin } from '../../config/routes'
+import { goBackOrRecipes, goLogin, goShopping } from '../../config/routes'
 import { ApiError } from '../../services/errors'
 import { isLoggedIn as hasStoredAccessToken } from '../../services/auth'
 import {
@@ -28,6 +28,8 @@ import {
   unsaveRecipe,
   type RecipeDetail,
 } from '../../services/recipes'
+import { createShoppingListFromRecipe } from '../../services/shopping'
+import { useSessionStore } from '../../store/session'
 
 function actionErrorMessage(error: unknown): string {
   return error instanceof ApiError ? error.messageZh : '操作失败，请稍后重试'
@@ -72,6 +74,7 @@ export default function RecipeDetailPage() {
   // query này, nên state snapshot lúc mount sẽ hiển thị action chết sau khi
   // session đã hết hạn. Reducer chỉ force render khi quay lại từ login.
   const isLoggedIn = hasStoredAccessToken()
+  const householdId = useSessionStore((s) => s.currentHouseholdId)
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: ['recipe', id],
@@ -110,6 +113,26 @@ export default function RecipeDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ['recipes'] })
     },
     onError: (error) => showToast(actionErrorMessage(error), 'error'),
+  })
+
+  const shoppingMutation = useMutation({
+    mutationFn: () => createShoppingListFromRecipe(householdId as string, id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['shopping-lists', householdId] })
+      showToast('已生成购物清单', 'success')
+      void goShopping()
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        // Backend chỉ cho một open list/household. Không để nút one-tap thành
+        // ngõ cụt: đưa user tới list đang mở để xem/chỉnh tiếp.
+        void queryClient.invalidateQueries({ queryKey: ['shopping-lists', householdId] })
+        showToast('已有进行中的购物清单', 'info')
+        void goShopping()
+        return
+      }
+      showToast(actionErrorMessage(error), 'error')
+    },
   })
 
   const [imageFailed, setImageFailed] = useState(false)
@@ -203,11 +226,11 @@ export default function RecipeDetailPage() {
             </View>
 
             {isLoggedIn ? (
-              <View style={{ display: 'flex', flexDirection: 'row', gap: 8 }}>
+              <View style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 <Button
                   variant={recipe.liked ? 'primary' : 'outline'}
                   loading={likeMutation.isPending}
-                  disabled={likeMutation.isPending || saveMutation.isPending}
+                  disabled={likeMutation.isPending || saveMutation.isPending || shoppingMutation.isPending}
                   ariaLabel={recipe.liked ? `取消点赞 ${recipe.title}` : `点赞 ${recipe.title}`}
                   onClick={() => likeMutation.mutate(Boolean(recipe.liked))}
                 >
@@ -216,12 +239,25 @@ export default function RecipeDetailPage() {
                 <Button
                   variant={recipe.saved ? 'primary' : 'outline'}
                   loading={saveMutation.isPending}
-                  disabled={likeMutation.isPending || saveMutation.isPending}
+                  disabled={likeMutation.isPending || saveMutation.isPending || shoppingMutation.isPending}
                   ariaLabel={recipe.saved ? `取消收藏 ${recipe.title}` : `收藏 ${recipe.title}`}
                   onClick={() => saveMutation.mutate(Boolean(recipe.saved))}
                 >
                   {recipe.saved ? '已收藏' : '收藏'}
                 </Button>
+                {householdId ? (
+                  <Button
+                    variant='outline'
+                    loading={shoppingMutation.isPending}
+                    disabled={likeMutation.isPending || saveMutation.isPending || shoppingMutation.isPending}
+                    ariaLabel={`生成购物清单 ${recipe.title}`}
+                    onClick={() => {
+                      if (!shoppingMutation.isPending) shoppingMutation.mutate()
+                    }}
+                  >
+                    生成购物清单
+                  </Button>
+                ) : null}
               </View>
             ) : (
               <View

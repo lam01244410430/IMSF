@@ -14,6 +14,7 @@ export const routes = {
   recipes: '/pages/recipes/index',
   recipe: (id: string) => `/pages/recipe/index?id=${encodeURIComponent(id)}`,
   mine: '/pages/mine/index',
+  shopping: '/pages/shopping/index',
   login: '/pages/login/index',
   receipts: '/pages/receipts/index',
   receipt: (id: string) => `/pages/receipt/index?id=${encodeURIComponent(id)}`,
@@ -61,6 +62,11 @@ export function goTransactions(): Promise<unknown> {
 /** FE-03: tới trang 消费统计 (tổng theo tháng + theo danh mục). */
 export function goSpending(): Promise<unknown> {
   return Taro.navigateTo({ url: routes.spending })
+}
+
+/** Tới trang 购物清单 (trang thường, không phải tab). */
+export function goShopping(): Promise<unknown> {
+  return Taro.navigateTo({ url: routes.shopping })
 }
 
 /** Các tab còn lại (switchTab). */
