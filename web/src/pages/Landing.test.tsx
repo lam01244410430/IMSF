@@ -152,7 +152,7 @@ describe('features + how-it-works', () => {
     renderLanding()
     expect(screen.getByRole('heading', { name: '从小票到日常' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: '拍下小票' })).toBeTruthy()
-    expect(screen.getByText(/演示中，小票记录会显示识别进度/)).toBeTruthy()
+    expect(screen.getByText('演示从一张买菜小票照片开始。')).toBeTruthy()
     expect(screen.getByRole('heading', { name: '核对再确认' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: '两处同时更新' })).toBeTruthy()
     expect(hrefOf(screen.getByRole('link', { name: '跳过演示' }))).toBe('#features')
@@ -247,7 +247,7 @@ describe('language switching', () => {
       }),
     ).toBeTruthy()
     expect(screen.queryByText('What families say')).toBeNull()
-    expect(screen.getByText(/In this walkthrough, the receipt history shows the recognition status/)).toBeTruthy()
+    expect(screen.getByText('The walkthrough starts with a grocery receipt photo.')).toBeTruthy()
     expect(
       screen.queryByText(
         'Awaiting real feedback — the first families’ reviews will appear here.',
@@ -265,6 +265,6 @@ describe('language switching', () => {
       screen.getByRole('heading', { name: 'Một tờ hóa đơn. Cập nhật tủ lạnh và sổ chi tiêu.' }),
     ).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Tủ lạnh thông minh' })).toBeTruthy()
-    expect(screen.getByText(/Trong phần minh họa, danh sách hóa đơn hiển thị tiến độ nhận diện/)).toBeTruthy()
+    expect(screen.getByText('Phần minh họa bắt đầu bằng ảnh hóa đơn đi chợ.')).toBeTruthy()
   })
 })
