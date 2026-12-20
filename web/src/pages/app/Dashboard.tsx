@@ -21,8 +21,7 @@
  * the list shows the latest 2 *unread* notifications, not merely
  * open ones. The seen set is re-read whenever notifications reload
  * and whenever the bell marks items seen (window event
- * `imsf:notifications-seen`); the hint points at the topbar bell,
- * which is the entry point.
+ * `imsf:notifications-seen`).
  *
  * Maintenance widget decision (from the Maintenance page pattern):
  * equipments with no next_maintenance_date are skipped; overdue ones
@@ -35,7 +34,10 @@
  * % bars + numbers only. Colours are var(--im-*) only, so both
  * themes work; radius 4px; hairlines, no shadows.
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useAutoAnimate } from '@formkit/auto-animate/react'
+import { domMax, useInView, useReducedMotion } from 'motion/react'
+import * as m from 'motion/react-m'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   consumeFridgeItem,
@@ -56,6 +58,8 @@ import {
   type TransactionType,
 } from '../../lib/api'
 import { loadSeenNotificationIds } from '../../components/NotificationsBell'
+import { NumberTicker } from '../../components/magic-ui/NumberTicker'
+import { PageMotion } from '../../components/PageMotion'
 import { StatusChip, type ChipTone } from '../../components/StatusChip'
 import { useCurrentHousehold } from '../../lib/household'
 import {
@@ -143,6 +147,9 @@ function Widget({
   to,
   linkLabel,
   className,
+  order,
+  visible = true,
+  busy = false,
   children,
 }: {
   title: string
@@ -153,12 +160,27 @@ function Widget({
   to?: string
   linkLabel?: string
   className?: string
+  order: number
+  visible?: boolean
+  busy?: boolean
   children: ReactNode
 }) {
+  const reduceMotion = useReducedMotion()
+  if (!visible) return null
   return (
-    <section
+    <m.section
       className={`dash-widget${className ? ` ${className}` : ''}`}
       aria-label={label ?? title}
+      aria-busy={busy || undefined}
+      initial={reduceMotion ? false : { opacity: 0, y: 9 }}
+      animate={{
+        opacity: 1,
+        y: 0,
+        transition: { delay: reduceMotion ? 0 : order * 0.04, duration: reduceMotion ? 0 : 0.24 },
+      }}
+      whileHover={reduceMotion ? undefined : { y: -3, transition: { duration: 0.16 } }}
+      transition={{ duration: 0.16 }}
+      layout={reduceMotion ? false : 'position'}
     >
       <div className="dash-widget-head">
         <h2>{title}</h2>
@@ -169,7 +191,25 @@ function Widget({
         )}
       </div>
       {children}
-    </section>
+    </m.section>
+  )
+}
+
+function WidgetSkeleton({ label }: { label: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const inView = useInView(ref)
+  return (
+    <div
+      className="dash-skeleton"
+      ref={typeof IntersectionObserver === 'undefined' ? undefined : ref}
+      data-active={inView}
+      role="status"
+      aria-label={label}
+    >
+      <div className="skeleton" aria-hidden="true" />
+      <div className="skeleton" aria-hidden="true" />
+      <div className="skeleton" aria-hidden="true" />
+    </div>
   )
 }
 
@@ -196,6 +236,7 @@ export function DashboardPage() {
   const [actingId, setActingId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [seenIds, setSeenIds] = useState<Set<string>>(() => loadSeenNotificationIds())
+  const [expiringList] = useAutoAnimate<HTMLUListElement>({ duration: 180 })
 
   const month = currentMonth(timezone)
   const loadErrorText = t['dash.loadError']
@@ -274,7 +315,7 @@ export function DashboardPage() {
 
   const reloadFridge = useCallback(() => {
     if (!household) return
-    listFridge(household.id, 100)
+    return listFridge(household.id, 100)
       .then((list) => {
         setFridge(list)
         setFridgeError(null)
@@ -290,7 +331,7 @@ export function DashboardPage() {
     try {
       if (action === 'consume') await consumeFridgeItem(item.id)
       else await extendFridgeItem(item.id, 3)
-      reloadFridge()
+      await reloadFridge()
     } catch (err) {
       setActionError(err instanceof Error ? err.message : t['dash.actionFailed'])
     } finally {
@@ -315,10 +356,16 @@ export function DashboardPage() {
   const latestUnread = unread.slice(0, 2)
 
   const spendingTotal = spending?.total ?? 0
+  const formatTotal = useCallback(
+    (value: number) => formatAmount(value, defaultCurrency),
+    [defaultCurrency],
+  )
   const topCategories = [...(spending?.by_category ?? [])]
     .sort((a, b) => b.total - a.total)
     .slice(0, 3)
 
+  const pending = householdLoading || (!!household && !loaded)
+  const skeleton = <WidgetSkeleton label={t['dash.loading']} />
   const retry = (
     <button type="button" className="btn btn-sm" onClick={loadAll}>
       {t['dash.retry']}
@@ -326,10 +373,9 @@ export function DashboardPage() {
   )
 
   return (
-    <div className="page">
+    <PageMotion className="page dashboard-page" features={domMax}>
       <h1 className="page-title">{t['dash.title']}</h1>
       {householdError && <p className="page-error">{householdError}</p>}
-      {householdLoading && <p>{t['dash.loading']}</p>}
       <div className="dash-grid">
         <Widget
           title={fill(t['dash.spendingTitle'], {
@@ -339,27 +385,23 @@ export function DashboardPage() {
           to="/app/spending"
           linkLabel={t['dash.viewAll']}
           className="dash-w-spending"
+          order={0}
+          visible={pending || !!spendingError || spendingTotal !== 0 || topCategories.length > 0}
+          busy={pending}
         >
-          {spendingError ? (
+          {pending ? skeleton : spendingError ? (
             <>
               <p className="page-error" role="alert">
                 {spendingError}
               </p>
               {retry}
             </>
-          ) : !loaded ? (
-            <p>{t['dash.loading']}</p>
           ) : (
             <>
               <p className="dash-total">
-                {formatAmount(spendingTotal, defaultCurrency)}
+                <NumberTicker value={spendingTotal} format={formatTotal} />
               </p>
-              {topCategories.length === 0 ? (
-                <p className="page-empty">
-                  {t['dash.spendingEmpty']} —{' '}
-                  <Link to="/app/transactions">{t['dash.firstTx']}</Link>
-                </p>
-              ) : (
+              {topCategories.length > 0 && (
                 <ul className="category-bars">
                   {topCategories.map((c) => {
                     const pct =
@@ -398,21 +440,17 @@ export function DashboardPage() {
           to="/app/fridge"
           linkLabel={t['dash.viewAll']}
           className="dash-w-expiring"
+          order={1}
+          visible={pending || !!fridgeError || !!actionError || expiring.length > 0}
+          busy={pending}
         >
-          {fridgeError ? (
+          {pending ? skeleton : fridgeError ? (
             <>
               <p className="page-error" role="alert">
                 {fridgeError}
               </p>
               {retry}
             </>
-          ) : !loaded ? (
-            <p>{t['dash.loading']}</p>
-          ) : expiring.length === 0 ? (
-            <p className="page-empty">
-              {t['dash.expiringEmpty']} —{' '}
-              <Link to="/app/upload">{t['dash.firstReceipt']}</Link>
-            </p>
           ) : (
             <>
               {actionError && (
@@ -420,7 +458,7 @@ export function DashboardPage() {
                   {actionError}
                 </p>
               )}
-              <ul className="dash-expiring-list">
+              <ul className="dash-expiring-list" ref={expiringList}>
                 {expiring.map((item) => {
                   const d = item.days_left ?? 0
                   const chip: { tone: ChipTone; label: string } =
@@ -449,7 +487,7 @@ export function DashboardPage() {
                         </span>
                       </div>
                       <StatusChip tone={chip.tone} label={chip.label} />
-                      <div className="dash-expiring-actions">
+                      <div className="dash-expiring-actions" aria-busy={actingId === item.id || undefined}>
                         <button
                           type="button"
                           className="btn btn-sm"
@@ -480,21 +518,17 @@ export function DashboardPage() {
           to="/app/transactions"
           linkLabel={t['dash.viewAll']}
           className="dash-w-recent"
+          order={2}
+          visible={pending || !!transactionsError || transactions.length > 0}
+          busy={pending}
         >
-          {transactionsError ? (
+          {pending ? skeleton : transactionsError ? (
             <>
               <p className="page-error" role="alert">
                 {transactionsError}
               </p>
               {retry}
             </>
-          ) : !loaded ? (
-            <p>{t['dash.loading']}</p>
-          ) : transactions.length === 0 ? (
-            <p className="page-empty">
-              {t['dash.recentEmpty']} —{' '}
-              <Link to="/app/transactions">{t['dash.firstTx']}</Link>
-            </p>
           ) : (
             <ul className="dash-tx-list">
               {transactions.map((tx) => (
@@ -522,7 +556,7 @@ export function DashboardPage() {
           )}
         </Widget>
 
-        <Widget title={t['dash.quick']} className="dash-w-quick">
+        <Widget title={t['dash.quick']} className="dash-w-quick" order={3}>
           <div className="dash-quick-list">
             <Link className="dash-quick-btn" to="/app/transactions">
               {t['dash.quickTx']}
@@ -544,21 +578,17 @@ export function DashboardPage() {
           to="/app/fridge"
           linkLabel={t['dash.viewAll']}
           className="dash-w-fridge"
+          order={4}
+          visible={pending || !!fridgeError || Object.values(counts).some(Boolean)}
+          busy={pending}
         >
-          {fridgeError ? (
+          {pending ? skeleton : fridgeError ? (
             <>
               <p className="page-error" role="alert">
                 {fridgeError}
               </p>
               {retry}
             </>
-          ) : !loaded ? (
-            <p>{t['dash.loading']}</p>
-          ) : fridge.filter((i) => i.status !== 'consumed').length === 0 ? (
-            <p className="page-empty">
-              {t['dash.fridgeEmpty']} —{' '}
-              <Link to="/app/upload">{t['dash.firstReceipt']}</Link>
-            </p>
           ) : (
             <ul className="dash-counts">
               <li>
@@ -604,20 +634,17 @@ export function DashboardPage() {
           to="/app/maintenance"
           linkLabel={t['dash.viewAll']}
           className="dash-w-maint"
+          order={5}
+          visible={pending || !!equipmentsError || upcoming.length > 0}
+          busy={pending}
         >
-          {equipmentsError ? (
+          {pending ? skeleton : equipmentsError ? (
             <>
               <p className="page-error" role="alert">
                 {equipmentsError}
               </p>
               {retry}
             </>
-          ) : !loaded ? (
-            <p>{t['dash.loading']}</p>
-          ) : equipments.length === 0 ? (
-            <p className="page-empty">{t['dash.maintenanceEmpty']}</p>
-          ) : upcoming.length === 0 ? (
-            <p className="page-empty">{t['dash.maintenanceNone']}</p>
           ) : (
             <ul className="dash-maint-list">
               {upcoming.map((eq) => {
@@ -650,18 +677,20 @@ export function DashboardPage() {
           )}
         </Widget>
 
-        <Widget title={t['dash.notif']} className="dash-w-notif">
-          {notificationsError ? (
+        <Widget
+          title={t['dash.notif']}
+          className="dash-w-notif"
+          order={6}
+          visible={pending || !!notificationsError || unread.length > 0}
+          busy={pending}
+        >
+          {pending ? skeleton : notificationsError ? (
             <>
               <p className="page-error" role="alert">
                 {notificationsError}
               </p>
               {retry}
             </>
-          ) : !loaded ? (
-            <p>{t['dash.loading']}</p>
-          ) : unread.length === 0 ? (
-            <p className="page-empty">{t['dash.notifEmpty']}</p>
           ) : (
             <>
               <p className="dash-notif-count">
@@ -684,9 +713,8 @@ export function DashboardPage() {
               </ul>
             </>
           )}
-          <p className="page-note">{t['dash.notifHint']}</p>
         </Widget>
       </div>
-    </div>
+    </PageMotion>
   )
 }

@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReceiptDetailPage } from './ReceiptDetail'
 import type { ReceiptDetail as ReceiptDetailType, ReceiptLine } from '../../lib/api'
+import { LanguageProvider } from '../../lib/LanguageProvider'
 
 const LINE: ReceiptLine = {
   id: 'l-1',
@@ -59,11 +60,13 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function renderPage() {
   return render(
-    <MemoryRouter initialEntries={['/app/receipts/r-1']}>
-      <Routes>
-        <Route path="/app/receipts/:id" element={<ReceiptDetailPage />} />
-      </Routes>
-    </MemoryRouter>,
+    <LanguageProvider>
+      <MemoryRouter initialEntries={['/app/receipts/r-1']}>
+        <Routes>
+          <Route path="/app/receipts/:id" element={<ReceiptDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </LanguageProvider>,
   )
 }
 
@@ -144,7 +147,7 @@ describe('ReceiptDetailPage review editing', () => {
     await waitFor(() => expect(reprocessCalls).toHaveLength(1))
     expect(reprocessCalls[0].method).toBe('POST')
     expect(reprocessCalls[0].body).toBeUndefined()
-    expect(await screen.findByText(/这张小票目前没有在识别中/)).toBeDefined()
+    expect(await screen.findByText('小票自动识别暂不可用。')).toBeDefined()
     expect(screen.queryByText('大米 5kg')).toBeNull()
   })
 
@@ -174,6 +177,18 @@ describe('ReceiptDetailPage review editing', () => {
     await waitFor(() => expect(reprocessCalls).toHaveLength(1))
     expect(await screen.findByText('小票状态已更新，请查看最新结果。')).toBeDefined()
     expect(screen.getByText('大米 5kg')).toBeDefined()
+  })
+
+  it.each([
+    ['zh-CN', '小票自动识别暂不可用。'],
+    ['vi', 'Tính năng tự động nhận diện hóa đơn tạm thời không khả dụng.'],
+    ['en', 'Automatic receipt recognition is temporarily unavailable.'],
+  ])('shows a neutral recognition notice for pending receipts in %s', async (lang, message) => {
+    initialDetail = detail({ status: 'pending', lines: [] })
+    window.localStorage.setItem('imsf.lang', lang)
+    renderPage()
+    expect(await screen.findByText(message)).toBeDefined()
+    expect(screen.queryByText(/GPU|虚假的识别进度/)).toBeNull()
   })
 
   it('adds a line with line_id null plus raw/canonical names in the confirm payload', async () => {

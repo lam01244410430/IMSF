@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FridgePage } from './Fridge'
 import { UploadPage } from './Upload'
+import { LanguageProvider } from '../../lib/LanguageProvider'
 
 const HOUSEHOLD = {
   id: '11111111-1111-1111-1111-111111111111',
@@ -116,13 +117,21 @@ describe('UploadPage scan-deferred state', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows the honest notice and disables the capture actions', async () => {
+  it.each([
+    ['zh-CN', '小票自动识别暂不可用。'],
+    ['vi', 'Tính năng tự động nhận diện hóa đơn tạm thời không khả dụng.'],
+    ['en', 'Automatic receipt recognition is temporarily unavailable.'],
+  ])('shows the localized notice in %s and disables the capture actions', async (lang, message) => {
+    window.localStorage.setItem('imsf.lang', lang)
     render(
-      <MemoryRouter>
-        <UploadPage />
-      </MemoryRouter>,
+      <LanguageProvider>
+        <MemoryRouter>
+          <UploadPage />
+        </MemoryRouter>
+      </LanguageProvider>,
     )
-    expect(await screen.findByText(/小票自动识别功能暂未开启/)).toBeDefined()
+    expect(await screen.findByText(message)).toBeDefined()
+    expect(screen.queryByText(/GPU/)).toBeNull()
     expect(screen.getByRole('button', { name: '拍照' })).toHaveProperty('disabled', true)
     expect(screen.getByRole('button', { name: '从相册选择' })).toHaveProperty('disabled', true)
     // No fake progress is shown.

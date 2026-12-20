@@ -201,6 +201,7 @@ export function LoginPage() {
           type="submit"
           className="auth-submit"
           disabled={loading || locked}
+          aria-busy={loading}
         >
           {loading ? t['auth.loadingLogin'] : t['auth.loginSubmit']}
         </button>

@@ -338,12 +338,12 @@ describe('DashboardPage', () => {
     expect(screen.getByText('鸡蛋快过期了，请确认是否已用完。')).toBeDefined()
     expect(screen.getByText('牛奶已过期。')).toBeDefined()
     expect(screen.queryByText('大米快过期了，请确认是否已用完。')).toBeNull()
-    // The widget is non-navigating: no link inside it, hint points at the bell.
+    // The widget is non-navigating.
     expect(notif.querySelector('a')).toBeNull()
-    expect(screen.getByText('点右上角的铃铛查看全部通知')).toBeDefined()
+    expect(screen.queryByText('点右上角的铃铛查看全部通知')).toBeNull()
   })
 
-  it('shows honest empty states for a brand-new household', async () => {
+  it('shows loading skeletons then hides empty widgets for a brand-new household', async () => {
     stubFetch({
       spending: { currency: 'CNY', total: 0, by_category: [], by_month: [] },
       fridge: [],
@@ -351,24 +351,12 @@ describe('DashboardPage', () => {
       equipments: [],
       notifications: [],
     })
-    const { container } = renderPage()
-    await waitFor(() =>
-      expect(container.querySelector('.dash-total')?.textContent).toBe('¥0'),
-    )
-    expect(screen.getByText(/本月暂无支出/)).toBeDefined()
-    expect(screen.getByText(/冰箱里没有快过期的食材/)).toBeDefined()
-    expect(screen.getByText(/还没有交易/)).toBeDefined()
-    expect(screen.getByText(/冰箱还是空的/)).toBeDefined()
-    expect(screen.getByText(/暂无设备/)).toBeDefined()
-    expect(screen.getByText(/暂无未读通知/)).toBeDefined()
-    // First-action hints, no fabricated numbers. Each hint appears in
-    // two widgets, so assert on all of them.
-    for (const link of screen.getAllByRole('link', { name: '记第一笔' })) {
-      expect(link.getAttribute('href')).toBe('/app/transactions')
-    }
-    for (const link of screen.getAllByRole('link', { name: '拍第一张小票' })) {
-      expect(link.getAttribute('href')).toBe('/app/upload')
-    }
+    renderPage()
+    expect(screen.getAllByRole('status')).toHaveLength(6)
+    await waitFor(() => expect(screen.queryAllByRole('status')).toHaveLength(0))
+    expect(screen.getAllByRole('region')).toHaveLength(1)
+    expect(screen.getByRole('region', { name: '快捷操作' })).toBeDefined()
+    expect(screen.getByRole('link', { name: /记一笔/ }).getAttribute('href')).toBe('/app/transactions')
   })
 
   it('1-tap 已用完 calls consume and refreshes the fridge', async () => {
@@ -455,9 +443,8 @@ describe('DashboardPage', () => {
     )
     stubFetch()
     renderPage()
-    const notif = await waitFor(() =>
-      screen.getByRole('region', { name: '未读通知' }),
-    )
+    await screen.findByText('牛奶已过期。')
+    const notif = screen.getByRole('region', { name: '未读通知' })
     expect(notif.textContent).toContain('1')
     expect(screen.getByText('牛奶已过期。')).toBeDefined()
     expect(
@@ -479,7 +466,7 @@ describe('DashboardPage', () => {
     )
     window.dispatchEvent(new Event('imsf:notifications-seen'))
     await waitFor(() =>
-      expect(screen.getByText(/暂无未读通知/)).toBeDefined(),
+      expect(screen.queryByRole('region', { name: '未读通知' })).toBeNull(),
     )
   })
 
