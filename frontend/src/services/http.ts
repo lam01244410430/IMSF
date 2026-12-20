@@ -101,10 +101,17 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
         try {
           await refreshAccessToken()
         } catch (refreshErr) {
-          clearTokens()
-          if (isAccountDisabledError(refreshErr)) clearStoredHouseholdId()
-          notifySessionExpired()
-          throw err
+          // 401/403 từ refresh là session terminal (token hỏng/hết hạn,
+          // version mismatch, account disabled). 503/network là sự cố tạm
+          // thời: giữ credential và surface chính lỗi refresh để UI retry,
+          // thay vì đăng xuất oan khi backend hoặc mạng chập chờn.
+          if (refreshErr instanceof ApiError && (refreshErr.status === 401 || refreshErr.status === 403)) {
+            clearTokens()
+            if (isAccountDisabledError(refreshErr)) clearStoredHouseholdId()
+            notifySessionExpired()
+            throw err
+          }
+          throw refreshErr
         }
         continue // retry một lần với token mới
       }
