@@ -75,7 +75,6 @@ function ShoppingItemRow({
           <span>{t['shopping.unit']}</span>
           <input
             value={unit}
-            maxLength={20}
             disabled={disabled}
             onChange={(event) => setUnit(event.target.value)}
           />
@@ -393,7 +392,6 @@ export function ShoppingPage() {
               <span>{t['shopping.unit']}</span>
               <input
                 value={newUnit}
-                maxLength={20}
                 disabled={busy}
                 onChange={(event) => setNewUnit(event.target.value)}
               />

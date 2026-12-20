@@ -300,6 +300,53 @@ describe('ShoppingPage', () => {
     ).toBe(false)
   })
 
+  it('trims pasted unit whitespace without dropping meaningful characters', async () => {
+    const trimmedUnit = 'x'.repeat(18)
+    const created = item({
+      id: 'item-2',
+      raw_name: '牛奶',
+      amount: null,
+      unit: trimmedUnit,
+    })
+    mockBase(fetchMock, [shoppingList()])
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (
+        url === '/api/v2/shopping-lists/list-1/items' &&
+        init?.method === 'POST'
+      ) {
+        return Promise.resolve(jsonResponse(created, 201))
+      }
+      if (url.startsWith('/api/v2/households'))
+        return Promise.resolve(jsonResponse([HOUSEHOLD]))
+      if (url.startsWith('/api/v2/shopping-lists?'))
+        return Promise.resolve(jsonResponse([shoppingList()]))
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404))
+    })
+
+    renderPage()
+    await screen.findByRole('checkbox', { name: '鸡蛋' })
+    const form = document.querySelector('.shopping-add-form') as HTMLElement
+    const fields = within(form)
+    fireEvent.change(fields.getByLabelText('名称'), {
+      target: { value: '牛奶' },
+    })
+    fireEvent.change(fields.getByLabelText('单位'), {
+      target: { value: `  ${trimmedUnit}  ` },
+    })
+    fireEvent.click(fields.getByRole('button', { name: '添加' }))
+
+    expect(await screen.findByText('牛奶')).toBeDefined()
+    const call = fetchMock.mock.calls.find(
+      ([url, init]: [string, RequestInit?]) =>
+        url === '/api/v2/shopping-lists/list-1/items' &&
+        init?.method === 'POST',
+    )
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      raw_name: '牛奶',
+      unit: trimmedUnit,
+    })
+  })
+
   it('saves amount/unit edits and can clear both with explicit null', async () => {
     const updated = item({ amount: null, unit: null })
     mockBase(fetchMock, [shoppingList()])
