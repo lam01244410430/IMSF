@@ -121,6 +121,28 @@ describe('ShoppingPage', () => {
     })
   })
 
+  it('explains the missing household instead of rendering a blank page', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('/api/v2/households'))
+        return Promise.resolve(jsonResponse([]))
+      return Promise.resolve(jsonResponse({ detail: 'not found' }, 404))
+    })
+
+    renderPage()
+
+    expect(
+      await screen.findByText(
+        '当前账号还没有家庭；创建或加入家庭后才能使用购物清单。',
+      ),
+    ).toBeDefined()
+    expect(screen.queryByRole('button', { name: '新建购物清单' })).toBeNull()
+    expect(
+      fetchMock.mock.calls.some(([url]: [string]) =>
+        url.startsWith('/api/v2/shopping-lists?'),
+      ),
+    ).toBe(false)
+  })
+
   it('ticks an item with PATCH checked=true', async () => {
     mockBase(fetchMock, [shoppingList()])
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {

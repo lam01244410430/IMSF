@@ -331,6 +331,9 @@ export function ShoppingPage() {
           {actionError}
         </p>
       )}
+      {!householdLoading && !householdError && !household && (
+        <p className="page-empty">{t['shopping.noHousehold']}</p>
+      )}
 
       {!householdLoading && hasLoaded && !loading && !loadError && !openList && (
         <section className="shopping-empty" aria-label={t['shopping.empty']}>
