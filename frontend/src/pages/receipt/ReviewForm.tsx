@@ -3,10 +3,8 @@
  * editor + live summary + action bar + confirm (200/409/422).
  *
  * 重新识别 ẨN (D-F2 — backend không có endpoint reprocess, §10.2).
- * Dòng thêm gửi line_id: null (D-F3) — backend hiện tại 422 cho tới khi
- * xác nhận/đổi shape (xem services/receipts.ts).
- * Input tên chuẩn cho dòng 未匹配 là display-only: ConfirmLine không có
- * field canonical_name nên tên gõ vào không gửi lên được (chờ backend).
+ * Dòng thêm gửi line_id: null + raw_name; canonical_name được gửi khi có
+ * để backend map vào master_ingredients (D-F3 đã chốt backend).
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Image, Text, View } from '@tarojs/components'
@@ -79,6 +77,24 @@ function map422Errors(
     }
   }
   return { errors, count }
+}
+
+function adoptReturnedLineIds(res: ReceiptDetail) {
+  const state = useReviewDraftStore.getState()
+  if (state.lines.length !== res.lines.length) return
+  useReviewDraftStore.setState((s) => ({
+    lines: s.lines.map((line, index) => {
+      if (line.lineId) return line
+      const returned = res.lines[index]
+      return {
+        ...line,
+        clientKey: returned.id,
+        lineId: returned.id,
+        isNew: false,
+        canonicalName: line.canonicalName || returned.canonical_name,
+      }
+    }),
+  }))
 }
 
 export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
@@ -160,14 +176,30 @@ export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
       unit: l.unit,
       price: draftLineTotal(l),
       is_stock_item: l.isStockItem,
+      raw_name: l.rawName.trim(),
+      canonical_name: l.canonicalName,
     }))
     const sentSum = reviewLinesSum(lines)
     setConfirming(true)
     try {
-      const res = await confirmReceipt(detail.id, payload)
+      const res = await confirmReceipt(
+        detail.id,
+        payload,
+        useReviewDraftStore.getState().baseLineIds,
+      )
+      // Response 200 là revision baseline mới cho lần confirm tiếp theo.
+      // Không lấy từ refetch: refetch có thể mới hơn draft đang mở và làm
+      // concurrency guard mất tác dụng.
+      useReviewDraftStore.setState({
+        baseLineIds: res.lines.map((line) => line.id),
+      })
+      // HTTP 200 nghĩa là các dòng đã xóa trong payload đã được backend ghi;
+      // snapshot undo trước-submit giờ chứa id không còn tồn tại.
+      useReviewDraftStore.getState().dismissRemoved()
       if (res.status === 'completed') {
         setConfirmed({ detail: res, sum: sentSum })
       } else if (res.status === 'needs_review') {
+        adoptReturnedLineIds(res)
         setDetailOverride(res)
         showToast('仍有差额，请继续核对', 'info')
       } else {
@@ -178,7 +210,15 @@ export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         refetch()
-        showToast('小票状态已更新，请查看最新结果', 'info')
+        const serverDetail = (e.data as { detail?: unknown } | undefined)?.detail
+        const staleLines = typeof serverDetail === 'string'
+          && serverDetail.includes('receipt lines changed')
+        showToast(
+          staleLines
+            ? '明细已在其他页面或会话中更新，请刷新后再试'
+            : '小票状态已更新，请查看最新结果',
+          'info',
+        )
       } else if (e instanceof ApiError && e.status === 422) {
         const mapped = map422Errors(e, lines)
         if (mapped.count > 0) {

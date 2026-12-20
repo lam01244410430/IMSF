@@ -1,0 +1,225 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ReceiptDetailPage } from './ReceiptDetail'
+import type { ReceiptDetail as ReceiptDetailType, ReceiptLine } from '../../lib/api'
+
+const LINE: ReceiptLine = {
+  id: 'l-1',
+  line_no: 1,
+  raw_name: '大米 5kg',
+  quantity: 1,
+  unit: '袋',
+  price: 95,
+  currency: 'CNY',
+  canonical_ingredient_id: 'm-1',
+  canonical_name: 'Gạo',
+  is_stock_item: true,
+}
+
+const LINE_TWO: ReceiptLine = {
+  ...LINE,
+  id: 'l-2',
+  line_no: 2,
+  raw_name: '食盐',
+  unit: '袋',
+  price: 0,
+  canonical_ingredient_id: null,
+  canonical_name: null,
+}
+
+function detail(over: Partial<ReceiptDetailType> = {}): ReceiptDetailType {
+  return {
+    id: 'r-1',
+    household_id: 'h-1',
+    uploaded_by_user_id: 'u-1',
+    image_url: '/api/v2/receipts/r-1/image',
+    store_name: '永辉超市',
+    purchased_at: null,
+    total_amount: 100,
+    currency: 'CNY',
+    status: 'needs_review',
+    ocr_raw_text: null,
+    error_message: 'tổng dòng lệch 5.00% so với tổng hóa đơn',
+    processed_at: null,
+    created_at: null,
+    updated_at: null,
+    lines: [LINE],
+    inventory_created: 0,
+    ...over,
+  }
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={['/app/receipts/r-1']}>
+      <Routes>
+        <Route path="/app/receipts/:id" element={<ReceiptDetailPage />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('ReceiptDetailPage review editing', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+  let confirmBodies: Array<{
+    lines: Array<Record<string, unknown>>
+    base_line_ids?: string[]
+  }>
+  let confirmResponse: ReceiptDetailType
+  let confirmStatus: number
+  let confirmErrorBody: unknown
+  let initialDetail: ReceiptDetailType
+
+  beforeEach(() => {
+    confirmBodies = []
+    confirmResponse = detail({ status: 'completed', inventory_created: 2 })
+    confirmStatus = 200
+    confirmErrorBody = null
+    initialDetail = detail()
+    fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url.includes('/confirm')) {
+        confirmBodies.push(JSON.parse(String(init?.body)))
+        if (confirmStatus !== 200) {
+          return Promise.resolve(jsonResponse(confirmErrorBody, confirmStatus))
+        }
+        return Promise.resolve(jsonResponse(confirmResponse))
+      }
+      if (url.includes('/api/v2/receipts/r-1')) {
+        return Promise.resolve(jsonResponse(initialDetail))
+      }
+      return Promise.resolve(jsonResponse({}, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    window.localStorage.clear()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('adds a line with line_id null plus raw/canonical names in the confirm payload', async () => {
+    renderPage()
+    expect(await screen.findByText('大米 5kg')).toBeDefined()
+    expect(screen.queryByText(/暂不支持新增行/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '＋ 添加一行' }))
+    fireEvent.change(screen.getByLabelText('商品名称'), {
+      target: { value: '鲜鸡蛋 10枚' },
+    })
+    fireEvent.change(screen.getAllByLabelText(/标准名称/)[1], {
+      target: { value: '鸡蛋' },
+    })
+    fireEvent.change(screen.getAllByLabelText('单价')[1], {
+      target: { value: '5' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
+
+    await waitFor(() => expect(confirmBodies).toHaveLength(1))
+    expect(confirmBodies[0].base_line_ids).toEqual(['l-1'])
+    expect(confirmBodies[0].lines).toHaveLength(2)
+    expect(confirmBodies[0].lines[0]).toMatchObject({
+      line_id: 'l-1', raw_name: '大米 5kg', canonical_name: 'Gạo',
+    })
+    expect(confirmBodies[0].lines[1]).toEqual({
+      line_id: null,
+      quantity: 1,
+      unit: '个',
+      price: 5,
+      is_stock_item: true,
+      raw_name: '鲜鸡蛋 10枚',
+      canonical_name: '鸡蛋',
+    })
+  })
+
+  it('lets the user add the first line when recognition found no items', async () => {
+    initialDetail = detail({ lines: [] })
+    renderPage()
+    expect(await screen.findByText('这张小票没有明细行。')).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: '＋ 添加一行' }))
+    fireEvent.change(screen.getByLabelText('商品名称'), {
+      target: { value: '鲜鸡蛋 10枚' },
+    })
+    fireEvent.change(screen.getByLabelText('单价'), { target: { value: '100' } })
+    fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
+
+    await waitFor(() => expect(confirmBodies).toHaveLength(1))
+    expect(confirmBodies[0].lines).toHaveLength(1)
+    expect(confirmBodies[0].lines[0]).toMatchObject({
+      line_id: null,
+      raw_name: '鲜鸡蛋 10枚',
+      price: 100,
+    })
+  })
+
+  it('omits a deleted existing line from the confirm payload', async () => {
+    initialDetail = detail({ lines: [LINE, LINE_TWO] })
+    renderPage()
+    expect(await screen.findByText('大米 5kg')).toBeDefined()
+
+    fireEvent.click(screen.getAllByRole('button', { name: '删除' })[0])
+    expect(screen.queryByText('大米 5kg')).toBeNull()
+    fireEvent.change(screen.getByLabelText('单价'), { target: { value: '100' } })
+    fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
+
+    await waitFor(() => expect(confirmBodies).toHaveLength(1))
+    expect(confirmBodies[0].lines).toHaveLength(1)
+    expect(confirmBodies[0].lines[0].line_id).toBe('l-2')
+  })
+
+  it('shows a stale-line-set message for concurrency 409s', async () => {
+    initialDetail = detail({ lines: [{ ...LINE, price: 100 }] })
+    confirmStatus = 409
+    confirmErrorBody = {
+      detail: 'receipt lines changed since this review draft was opened; refresh and retry',
+    }
+    renderPage()
+    expect(await screen.findByText('大米 5kg')).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
+    expect(await screen.findByText('明细已在其他页面或会话中更新，请刷新后再试。')).toBeDefined()
+    expect(screen.queryByText('这张小票已不在待核对状态，请刷新后查看。')).toBeNull()
+  })
+
+  it('adopts the returned id for an added line before a second confirm', async () => {
+    const addedLine: ReceiptLine = {
+      ...LINE,
+      id: 'l-new',
+      line_no: 2,
+      raw_name: '鲜鸡蛋 10枚',
+      price: 5,
+      canonical_ingredient_id: null,
+      canonical_name: null,
+    }
+    confirmResponse = detail({ lines: [LINE, addedLine] })
+    renderPage()
+    expect(await screen.findByText('大米 5kg')).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: '＋ 添加一行' }))
+    fireEvent.change(screen.getByLabelText('商品名称'), {
+      target: { value: '鲜鸡蛋 10枚' },
+    })
+    fireEvent.change(screen.getAllByLabelText('单价')[1], {
+      target: { value: '5' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
+    await waitFor(() => expect(confirmBodies).toHaveLength(1))
+    expect(confirmBodies[0].lines[1].line_id).toBeNull()
+    expect(confirmBodies[0].base_line_ids).toEqual(['l-1'])
+
+    fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
+    await waitFor(() => expect(confirmBodies).toHaveLength(2))
+    expect(confirmBodies[1].lines[1].line_id).toBe('l-new')
+    expect(confirmBodies[1].base_line_ids).toEqual(['l-1', 'l-new'])
+  })
+})

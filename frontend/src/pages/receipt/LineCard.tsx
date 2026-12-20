@@ -170,7 +170,19 @@ export default function LineCard(props: LineCardProps) {
             </View>
           ) : null}
         </View>
-        {draft.isDiscount ? null : draft.canonicalName ? (
+        {draft.isDiscount ? null : canonicalEditing ? (
+          <View style={{ width: 140 }}>
+            <TextField
+              label='标准名称'
+              value={canonicalText}
+              onChange={(v) => {
+                setCanonicalText(v)
+                updateLine(draft.clientKey, { canonicalName: v.trim() ? v.trim() : null })
+              }}
+              placeholder='输入标准食材名称'
+            />
+          </View>
+        ) : draft.canonicalName ? (
           <View
             style={{
               backgroundColor: tokens.color.accentContainer,
@@ -185,18 +197,6 @@ export default function LineCard(props: LineCardProps) {
             <Text style={{ fontSize: 13, color: tokens.color.onAccentContainer }}>
               {draft.canonicalName}
             </Text>
-          </View>
-        ) : canonicalEditing ? (
-          <View style={{ width: 140 }}>
-            <TextField
-              label='标准名称'
-              value={canonicalText}
-              onChange={(v) => {
-                setCanonicalText(v)
-                updateLine(draft.clientKey, { canonicalName: v.trim() ? v.trim() : null })
-              }}
-              placeholder='输入标准食材名称'
-            />
           </View>
         ) : (
           <View

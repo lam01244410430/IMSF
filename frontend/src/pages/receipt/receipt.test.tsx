@@ -87,6 +87,7 @@ function renderPage() {
 let currentDetail: ReceiptDetailType
 let confirmResponse: ReceiptDetailType | null = null
 let confirmStatus = 200
+let confirmErrorData: unknown = null
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -96,10 +97,14 @@ beforeEach(() => {
   useUiStore.setState({ toasts: [] })
   confirmResponse = null
   confirmStatus = 200
+  confirmErrorData = null
   vi.mocked(taroMock.request).mockImplementation(async (opts: unknown) => {
     const url = (opts as { url?: string }).url ?? ''
     if (url.includes('/confirm')) {
-      return { statusCode: confirmStatus, data: confirmResponse ?? currentDetail }
+      return {
+        statusCode: confirmStatus,
+        data: confirmStatus >= 400 ? confirmErrorData : confirmResponse ?? currentDetail,
+      }
     }
     return { statusCode: 200, data: currentDetail }
   })
@@ -163,6 +168,16 @@ describe('Screen 03 — Needs Review', () => {
     expect(screen.queryByText('重新识别')).toBeNull()
   })
 
+  it('keeps the canonical-name input open while typing a full name', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    renderPage()
+    fireEvent.click(await screen.findByText('未匹配'))
+    fireEvent.change(screen.getByLabelText('标准名称'), { target: { value: '鸡' } })
+    expect(screen.getByLabelText('标准名称')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('标准名称'), { target: { value: '鸡蛋' } })
+    expect(useReviewDraftStore.getState().lines[1]?.canonicalName).toBe('鸡蛋')
+  })
+
   it('confirms with line totals (not unit prices) and shows the success panel', async () => {
     currentDetail = detail({ status: 'needs_review' })
     confirmResponse = detail({ status: 'completed', inventory_created: 2 })
@@ -173,9 +188,16 @@ describe('Screen 03 — Needs Review', () => {
       expect(confirmCall()).toBeTruthy()
     })
     expect(confirmCall()?.data).toEqual({
+      base_line_ids: ['l-1', 'l-2'],
       lines: [
-        { line_id: 'l-1', quantity: 2, unit: '个', price: 4, is_stock_item: true },
-        { line_id: 'l-2', quantity: 1, unit: '瓶', price: 3.5, is_stock_item: true },
+        {
+          line_id: 'l-1', quantity: 2, unit: '个', price: 4, is_stock_item: true,
+          raw_name: '伊利纯牛奶 250ml', canonical_name: '纯牛奶',
+        },
+        {
+          line_id: 'l-2', quantity: 1, unit: '瓶', price: 3.5, is_stock_item: true,
+          raw_name: '农夫山泉 550ml', canonical_name: null,
+        },
       ],
     })
     expect(await screen.findByText('已确认并入库')).toBeTruthy()
@@ -217,6 +239,123 @@ describe('Screen 03 — Needs Review', () => {
     })
   })
 
+  it('shows the stale-line-set message for concurrency 409s', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    confirmStatus = 409
+    confirmErrorData = {
+      detail: 'receipt lines changed since this review draft was opened; refresh and retry',
+    }
+    renderPage()
+    expect(await screen.findByText('确认并入库')).toBeTruthy()
+    fireEvent.click(screen.getByText('确认并入库'))
+    await waitFor(() => {
+      expect(useUiStore.getState().toasts.at(-1)?.message)
+        .toBe('明细已在其他页面或会话中更新，请刷新后再试')
+    })
+  })
+
+  it('keeps the draft baseline line ids after a refetch while editing', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    confirmStatus = 409
+    confirmErrorData = {
+      detail: 'receipt lines changed since this review draft was opened; refresh and retry',
+    }
+    renderPage()
+    expect(await screen.findByText('确认并入库')).toBeTruthy()
+
+    const concurrentLines = [
+      ...detail({ status: 'needs_review' }).lines,
+      line({
+        id: 'l-concurrent',
+        line_no: 3,
+        raw_name: '鲜鸡蛋 10枚',
+        quantity: 1,
+        unit: '盒',
+        price: 1,
+        canonical_ingredient_id: null,
+        canonical_name: null,
+      }),
+    ]
+    currentDetail = detail({ status: 'needs_review', lines: concurrentLines })
+    fireEvent.click(screen.getByText('确认并入库'))
+    await waitFor(() => {
+      expect(useUiStore.getState().toasts.at(-1)?.message)
+        .toBe('明细已在其他页面或会话中更新，请刷新后再试')
+    })
+    await waitFor(() => {
+      const detailCalls = vi.mocked(taroMock.request).mock.calls
+        .filter((c) => !String((c[0] as { url?: string }).url ?? '').includes('/confirm'))
+      expect(detailCalls.length).toBeGreaterThan(1)
+    })
+
+    confirmStatus = 200
+    confirmResponse = detail({ status: 'needs_review' })
+    fireEvent.click(screen.getByText('确认并入库'))
+    await waitFor(() => {
+      const confirms = vi.mocked(taroMock.request).mock.calls
+        .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/confirm'))
+      expect(confirms.length).toBe(2)
+    })
+    const confirms = vi.mocked(taroMock.request).mock.calls
+      .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/confirm'))
+      .map((c) => c[0] as { data?: { base_line_ids?: string[] } })
+    expect(confirms[1]?.data?.base_line_ids).toEqual(['l-1', 'l-2'])
+  })
+
+  it('adopts returned ids for added lines before a second confirm', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    const added = line({
+      id: 'l-new',
+      line_no: 3,
+      raw_name: '鲜鸡蛋 10枚',
+      quantity: 1,
+      unit: '个',
+      price: 0,
+      canonical_ingredient_id: null,
+      canonical_name: null,
+    })
+    confirmResponse = detail({
+      status: 'needs_review',
+      error_message: 'tổng dòng lệch 25.00% so với tổng hóa đơn',
+      lines: [line({}), line({
+        id: 'l-2',
+        line_no: 2,
+        raw_name: '农夫山泉 550ml',
+        quantity: 1,
+        unit: '瓶',
+        price: 3.5,
+        canonical_ingredient_id: null,
+        canonical_name: null,
+      }), added],
+    })
+    renderPage()
+    expect(await screen.findByText('确认并入库')).toBeTruthy()
+    fireEvent.click(screen.getByText('＋ 添加一行'))
+    fireEvent.change(screen.getByLabelText('商品名称'), { target: { value: '鲜鸡蛋 10枚' } })
+    fireEvent.click(screen.getByText('确认并入库'))
+
+    await waitFor(() => {
+      expect(useReviewDraftStore.getState().lines[2]?.lineId).toBe('l-new')
+    })
+    const confirmCalls = () => vi.mocked(taroMock.request).mock.calls
+      .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/confirm'))
+      .map((c) => c[0] as {
+        data?: {
+          lines?: Array<{ line_id: string | null }>
+          base_line_ids?: string[]
+        }
+      })
+    expect(confirmCalls()[0]?.data?.lines?.[2]?.line_id).toBeNull()
+    expect(confirmCalls()[0]?.data?.base_line_ids).toEqual(['l-1', 'l-2'])
+
+    fireEvent.click(screen.getByText('确认并入库'))
+    await waitFor(() => {
+      expect(confirmCalls().length).toBeGreaterThan(1)
+    })
+    expect(confirmCalls()[1]?.data?.lines?.[2]?.line_id).toBe('l-new')
+    expect(confirmCalls()[1]?.data?.base_line_ids).toEqual(['l-1', 'l-2', 'l-new'])
+  })
+
   it('deletes a line with a 5s undo bar', async () => {
     currentDetail = detail({ status: 'needs_review' })
     renderPage()
@@ -226,6 +365,21 @@ describe('Screen 03 — Needs Review', () => {
     expect(screen.getByText('已删除 1 行')).toBeTruthy()
     fireEvent.click(screen.getByText('撤销'))
     expect(await screen.findByText('伊利纯牛奶 250ml')).toBeTruthy()
+  })
+
+  it('clears undo after a confirm persists the deletion', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    confirmResponse = detail({ status: 'needs_review' })
+    renderPage()
+    expect(await screen.findByText('伊利纯牛奶 250ml')).toBeTruthy()
+    fireEvent.click(screen.getAllByText('删除此行')[0])
+    expect(screen.getByText('已删除 1 行')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('确认并入库'))
+    await waitFor(() => {
+      expect(useReviewDraftStore.getState().lastRemoved).toBeNull()
+    })
+    expect(screen.queryByText('已删除 1 行')).toBeNull()
   })
 })
 

@@ -21,10 +21,12 @@
  * - GET /receipts?household_id → `[receipt]` (no lines);
  *   GET /receipts/{id} → receipt + `lines` + `inventory_created`;
  *   POST /receipts/{id}/confirm `{lines: [{line_id, quantity, unit,
- *   price, is_stock_item}]}` → 200; 409 when no longer needs_review;
- *   422 for an invalid line. NOTE (D-F3): `line_id` must be a UUID of a
- *   line belonging to the receipt — the backend does NOT accept
- *   client-added lines, so the review UI offers no add-line control.
+ *   price, is_stock_item, raw_name?, canonical_name?}]}` → 200; 409 when
+ *   no longer needs_review; 422 for an invalid line. The payload is the
+ *   full corrected line set: existing ids update, omitted ids delete,
+ *   and `line_id: null` inserts a user-added line (`raw_name` required).
+ *   `base_line_ids` is the server line-set version the draft was built
+ *   from; if another review session changed it, confirm returns 409.
  * - GET /equipments?household_id → `[equipment]` with
  *   `next_maintenance_date` + `days_until_maintenance`;
  *   GET /equipments/{id}/maintenance → history, newest first;
@@ -201,12 +203,16 @@ export interface ReceiptDetail extends Receipt {
 }
 
 export interface ConfirmLineInput {
-  line_id: string
+  line_id: string | null
   quantity: number
   unit: string
   /** Line subtotal (not unit price). */
   price: number
   is_stock_item: boolean
+  /** Required when line_id is null; also accepted when editing an old line. */
+  raw_name?: string
+  /** Existing master-ingredient name; null/omitted means no explicit override. */
+  canonical_name?: string | null
 }
 
 export type MaintenanceType = 'cleaning' | 'filter_replace' | 'repair' | 'inspection'
@@ -442,11 +448,17 @@ export function getReceipt(id: string): Promise<ReceiptDetail> {
   return apiGetJson<ReceiptDetail>(`/api/v2/receipts/${id}`)
 }
 
-export async function confirmReceipt(id: string, lines: ConfirmLineInput[]): Promise<ReceiptDetail> {
+export async function confirmReceipt(
+  id: string,
+  lines: ConfirmLineInput[],
+  baseLineIds?: string[],
+): Promise<ReceiptDetail> {
   const res = await apiFetch(`/api/v2/receipts/${id}/confirm`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ lines }),
+    body: JSON.stringify(
+      baseLineIds ? { lines, base_line_ids: baseLineIds } : { lines },
+    ),
   })
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as { detail?: string } | null

@@ -61,18 +61,31 @@ describe('receipts API paths', () => {
     )
   })
 
-  it('confirmReceipt: POST body đúng shape, dòng thêm line_id null (D-F3)', async () => {
+  it('confirmReceipt: POST body đúng shape, dòng thêm line_id null + raw_name (D-F3)', async () => {
     taroMock.request.mockResolvedValue({ statusCode: 200, data: { id: 'r-1', status: 'completed' } })
     await confirmReceipt('r-1', [
-      { line_id: 'l-1', quantity: 2, unit: '瓶', price: 4, is_stock_item: true },
-      { line_id: null, quantity: 1, unit: '个', price: 3.5, is_stock_item: true },
-    ])
+      {
+        line_id: 'l-1', quantity: 2, unit: '瓶', price: 4, is_stock_item: true,
+        raw_name: '农夫山泉 550ml', canonical_name: '水',
+      },
+      {
+        line_id: null, quantity: 1, unit: '个', price: 3.5, is_stock_item: true,
+        raw_name: '鲜鸡蛋 10枚', canonical_name: '鸡蛋',
+      },
+    ], ['l-1'])
     const call = taroMock.request.mock.calls[0][0] as { method: string; data: unknown }
     expect(call.method).toBe('POST')
     expect(call.data).toEqual({
+      base_line_ids: ['l-1'],
       lines: [
-        { line_id: 'l-1', quantity: 2, unit: '瓶', price: 4, is_stock_item: true },
-        { line_id: null, quantity: 1, unit: '个', price: 3.5, is_stock_item: true },
+        {
+          line_id: 'l-1', quantity: 2, unit: '瓶', price: 4, is_stock_item: true,
+          raw_name: '农夫山泉 550ml', canonical_name: '水',
+        },
+        {
+          line_id: null, quantity: 1, unit: '个', price: 3.5, is_stock_item: true,
+          raw_name: '鲜鸡蛋 10枚', canonical_name: '鸡蛋',
+        },
       ],
     })
   })

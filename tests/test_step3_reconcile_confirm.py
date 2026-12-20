@@ -302,15 +302,20 @@ def _confirm_body_from_detail(detail, price_overrides=None):
         lines.append({"line_id": ln["id"], "quantity": ln["quantity"],
                       "unit": ln["unit"], "price": price,
                       "is_stock_item": ln["is_stock_item"]})
-    return {"lines": lines}
+    return {"lines": lines,
+            "base_line_ids": [ln["id"] for ln in detail["lines"]]}
 
 
 def test_confirm_fixes_mismatch_then_second_confirm_409(db_engine, monkeypatch):
     rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
     assert status == "needs_review"
     d = get_detail(rid)
-    # Fix one line price so the lines sum (100.00) matches the total.
+    # Fix one line price so the lines sum (100.00) matches the total,
+    # and override that line's canonical mapping explicitly.
     body = _confirm_body_from_detail(d, {"食盐": 13.80})
+    salt_id = next(ln["id"] for ln in d["lines"] if ln["raw_name"] == "食盐")
+    next(ln for ln in body["lines"] if ln["line_id"] == salt_id)[
+        "canonical_name"] = "Muối"
     r = client.post(f"/api/v2/receipts/{rid}/confirm", json=body,
                     headers=SERVICE_HEADERS)
     assert r.status_code == 200, r.text
@@ -321,6 +326,7 @@ def test_confirm_fixes_mismatch_then_second_confirm_409(db_engine, monkeypatch):
     assert sum(ln["price"] for ln in d2["lines"]) == 100.00
     salt = [ln for ln in d2["lines"] if ln["raw_name"] == "食盐"][0]
     assert salt["price"] == 13.80
+    assert salt["canonical_name"] == "Muối"
     # Second confirm on the now-completed receipt -> 409.
     r2 = client.post(f"/api/v2/receipts/{rid}/confirm", json=body,
                      headers=SERVICE_HEADERS)
@@ -379,6 +385,142 @@ def test_confirm_validation_422(db_engine, monkeypatch):
                     headers=SERVICE_HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "needs_review"  # sum now 94.00 vs 100
+
+
+def test_confirm_adds_line_and_maps_canonical(db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    d = get_detail(rid)
+    body = _confirm_body_from_detail(d)
+    body["lines"].append({
+        "line_id": None,
+        "raw_name": "鲜鸡蛋 10枚",
+        "canonical_name": "鸡蛋",
+        "quantity": 1,
+        "unit": "盒",
+        "price": 5.00,
+        "is_stock_item": True,
+    })
+    r = client.post(f"/api/v2/receipts/{rid}/confirm", json=body,
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    d2 = r.json()
+    assert d2["status"] == "completed"
+    assert len(d2["lines"]) == 6
+    added = [ln for ln in d2["lines"] if ln["raw_name"] == "鲜鸡蛋 10枚"]
+    assert len(added) == 1
+    assert added[0]["id"] not in {ln["id"] for ln in d["lines"]}
+    assert added[0]["canonical_name"] == "鸡蛋"
+    assert sum(ln["price"] for ln in d2["lines"]) == 100.00
+    assert d2["inventory_created"] == 6
+
+
+def test_confirm_omitted_existing_line_is_deleted(db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    d = get_detail(rid)
+    body = _confirm_body_from_detail(d)
+    omitted = body["lines"].pop(3)  # 鸡蛋, 12.80
+    for line in body["lines"]:
+        if line["line_id"] == next(
+                ln["id"] for ln in d["lines"] if ln["raw_name"] == "食盐"):
+            line["price"] = 26.60  # 95 - 12.80 + 17.80 = 100.00
+    r = client.post(f"/api/v2/receipts/{rid}/confirm", json=body,
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    d2 = r.json()
+    assert d2["status"] == "completed"
+    assert len(d2["lines"]) == 4
+    assert omitted["line_id"] not in {ln["id"] for ln in d2["lines"]}
+    assert all(ln["raw_name"] != "鸡蛋" for ln in d2["lines"])
+    assert sum(ln["price"] for ln in d2["lines"]) == 100.00
+    assert d2["inventory_created"] == 4
+
+
+def test_confirm_stale_base_line_ids_409_without_deleting_new_line(
+        db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    d = get_detail(rid)
+    stale_body = _confirm_body_from_detail(d)
+
+    first = json.loads(json.dumps(stale_body))  # same base, independent copy
+    first["lines"].append({
+        "line_id": None,
+        "raw_name": "鲜鸡蛋 10枚",
+        "canonical_name": "鸡蛋",
+        "quantity": 1,
+        "unit": "盒",
+        "price": 1.00,  # sum 96.00 vs total 100.00 -> still needs_review
+        "is_stock_item": True,
+    })
+    r = client.post(f"/api/v2/receipts/{rid}/confirm", json=first,
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "needs_review"
+    assert len(r.json()["lines"]) == 6
+
+    # A draft opened before that save still has the old base line set. It
+    # must be rejected rather than silently treating the inserted line as
+    # user-deleted because the stale payload omits it.
+    r = client.post(f"/api/v2/receipts/{rid}/confirm", json=stale_body,
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+    after = get_detail(rid)
+    assert after["status"] == "needs_review"
+    assert len(after["lines"]) == 6
+    assert any(ln["raw_name"] == "鲜鸡蛋 10枚" for ln in after["lines"])
+
+
+def test_confirm_explicit_null_canonical_clears_old_mapping(
+        db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    d = get_detail(rid)
+    rice = next(ln for ln in d["lines"] if ln["raw_name"] == "大米 5kg")
+    assert rice["canonical_name"] == "Gạo"
+    # Make the stored raw name unresolvable without changing the line set.
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipt_lines SET raw_name='散装神秘食材'"
+                 " WHERE id=:lid"),
+            {"lid": rice["id"]},
+        )
+    d = get_detail(rid)
+    body = _confirm_body_from_detail(d)
+    target = next(ln for ln in body["lines"] if ln["line_id"] == rice["id"])
+    target["canonical_name"] = None
+    r = client.post(f"/api/v2/receipts/{rid}/confirm", json=body,
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    updated = next(ln for ln in r.json()["lines"] if ln["id"] == rice["id"])
+    assert updated["canonical_name"] is None
+    assert updated["canonical_ingredient_id"] is None
+
+
+def test_confirm_new_line_validation_422(db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    d = get_detail(rid)
+    body = _confirm_body_from_detail(d)
+    new_line = {
+        "line_id": None,
+        "quantity": 1,
+        "unit": "盒",
+        "price": 5.00,
+        "is_stock_item": True,
+    }
+    r = client.post(f"/api/v2/receipts/{rid}/confirm",
+                    json={"lines": body["lines"] + [new_line]},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 422, r.text
+    bad_canonical = dict(new_line, raw_name="鲜鸡蛋 10枚",
+                         canonical_name=" không tồn tại ")
+    r = client.post(f"/api/v2/receipts/{rid}/confirm",
+                    json={"lines": body["lines"] + [bad_canonical]},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 422, r.text
+    assert len(get_detail(rid)["lines"]) == 5  # failed validation writes nothing
 
 
 def test_confirm_missing_receipt_404(db_engine):

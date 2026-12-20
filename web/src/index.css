@@ -1225,6 +1225,10 @@ select:focus-visible {
   box-sizing: border-box;
 }
 
+.review-field-wide input {
+  width: 150px;
+}
+
 .review-line-subtotal {
   font-size: 14px;
   font-weight: 600;
