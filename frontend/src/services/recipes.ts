@@ -126,8 +126,28 @@ export function unsaveRecipe(id: string): Promise<SaveResponse> {
   return request<SaveResponse>(`/recipes/${encodeURIComponent(id)}/unsave`, { method: 'POST' })
 }
 
-export function recipeCredit(recipe: Pick<RecipeListItem, 'author' | 'author_name'>): string | null {
-  return recipe.author?.name ?? recipe.author_name
+/**
+ * Display name for a recipe source URL — cùng attribution contract với web.
+ * Hai seed source dùng site title thật; source khác fallback hostname, không
+ * bao giờ bịa tên tác giả.
+ */
+export function sourceSiteName(sourceUrl: string): string {
+  let hostname = ''
+  try {
+    hostname = new URL(sourceUrl).hostname.toLowerCase()
+  } catch {
+    return sourceUrl
+  }
+  const bare = hostname.replace(/^(www|m)\./, '')
+  if (bare === 'monngonmoingay.com') return 'Món Ngon Mỗi Ngày'
+  if (bare === 'meishichina.com') return '美食天下'
+  return hostname
+}
+
+export function recipeCredit(
+  recipe: Pick<RecipeListItem, 'author' | 'author_name' | 'source_url'>,
+): string | null {
+  return recipe.author?.name ?? recipe.author_name ?? (recipe.source_url ? sourceSiteName(recipe.source_url) : null)
 }
 
 export function recipeMeta(recipe: Pick<RecipeListItem, 'cook_time' | 'ingredient_count'>): string {

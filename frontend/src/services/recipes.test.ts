@@ -13,6 +13,7 @@ import {
   recipeAttributes,
   recipeCredit,
   recipeMeta,
+  sourceSiteName,
   saveRecipe,
   unlikeRecipe,
   unsaveRecipe,
@@ -104,10 +105,17 @@ describe('recipe display helpers', () => {
     expect(recipeMeta({ cook_time: null, ingredient_count: 3 })).toBe('3 种食材')
   })
 
-  it('recipeCredit ưu tiên user author, fallback author_name nguồn thật', () => {
-    expect(recipeCredit({ author: { id: 'u-1', name: '小李' }, author_name: '美食天下' })).toBe('小李')
-    expect(recipeCredit({ author: null, author_name: '美食天下' })).toBe('美食天下')
-    expect(recipeCredit({ author: null, author_name: null })).toBeNull()
+  it('recipeCredit ưu tiên user author, fallback author_name rồi source_url thật', () => {
+    expect(recipeCredit({ author: { id: 'u-1', name: '小李' }, author_name: '美食天下', source_url: null })).toBe('小李')
+    expect(recipeCredit({ author: null, author_name: '美食天下', source_url: null })).toBe('美食天下')
+    expect(recipeCredit({ author: null, author_name: null, source_url: 'https://monngonmoingay.com/pho-bo' })).toBe('Món Ngon Mỗi Ngày')
+    expect(recipeCredit({ author: null, author_name: null, source_url: 'https://m.meishichina.com/recipe/455851/' })).toBe('美食天下')
+    expect(recipeCredit({ author: null, author_name: null, source_url: 'https://www.example.com/recipe/1' })).toBe('www.example.com')
+    expect(recipeCredit({ author: null, author_name: null, source_url: null })).toBeNull()
+  })
+
+  it('sourceSiteName không bịa source khi URL không parse được', () => {
+    expect(sourceSiteName('not a url')).toBe('not a url')
   })
 
   it('recipeAttributes chỉ nối category/difficulty/taste backend có', () => {
