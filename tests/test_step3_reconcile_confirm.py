@@ -472,6 +472,32 @@ def test_confirm_stale_base_line_ids_409_without_deleting_new_line(
     assert any(ln["raw_name"] == "鲜鸡蛋 10枚" for ln in after["lines"])
 
 
+def test_confirm_explicit_null_canonical_clears_old_mapping(
+        db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    d = get_detail(rid)
+    rice = next(ln for ln in d["lines"] if ln["raw_name"] == "大米 5kg")
+    assert rice["canonical_name"] == "Gạo"
+    # Make the stored raw name unresolvable without changing the line set.
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipt_lines SET raw_name='散装神秘食材'"
+                 " WHERE id=:lid"),
+            {"lid": rice["id"]},
+        )
+    d = get_detail(rid)
+    body = _confirm_body_from_detail(d)
+    target = next(ln for ln in body["lines"] if ln["line_id"] == rice["id"])
+    target["canonical_name"] = None
+    r = client.post(f"/api/v2/receipts/{rid}/confirm", json=body,
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    updated = next(ln for ln in r.json()["lines"] if ln["id"] == rice["id"])
+    assert updated["canonical_name"] is None
+    assert updated["canonical_ingredient_id"] is None
+
+
 def test_confirm_new_line_validation_422(db_engine, monkeypatch):
     rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
     assert status == "needs_review"

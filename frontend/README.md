@@ -225,7 +225,8 @@ xóa dòng bị bỏ khỏi payload và nhận `canonical_name` để map master
   `raw_name` + `canonical_name`; `line_id: null` insert dòng mới và payload
   là toàn bộ line set (dòng bị bỏ khỏi payload bị xóa). `canonical_name`
   phải trùng một master ingredient hiện có — vẫn chưa có endpoint search
-  ingredient. Payload confirm gửi `price` = tiểu kế (qty × đơn giá) và
+  ingredient; gửi `null` nghĩa là xóa mapping cũ rồi resolve lại từ raw_name.
+  Payload confirm gửi `price` = tiểu kế (qty × đơn giá) và
   `base_line_ids` của server draft gốc để chống ghi đè khi hai phiên cùng sửa.
 - **Copy KHÔNG trong doc (ghi vào báo cáo cuối):** header completed
   「小票详情」; message lỗi giá 「请输入金额」/「金额不能为负数」/

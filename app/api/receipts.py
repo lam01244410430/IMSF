@@ -16,7 +16,9 @@
   lines are the receipt's full corrected line set: existing IDs are
   updated, omitted existing lines are deleted, and line_id=null inserts
   a user-added line (raw_name required). canonical_name optionally maps
-  a line to an existing master ingredient. Optional base_line_ids are an
+  a line to an existing master ingredient; explicitly sending it null
+  clears/re-resolves the mapping, while omitting it preserves the stored
+  mapping for older clients. Optional base_line_ids are an
   optimistic-concurrency guard against overwriting a line set changed by
   another review session (mismatch → 409). Applies the corrections,
   re-runs the §6.4 reconciliation on the corrected lines; if it passes,
@@ -376,9 +378,14 @@ def confirm_receipt(receipt_id: uuid.UUID,
                                f" '{canonical_input}' is not a known"
                                " master ingredient")
                 canonical_id = canon["id"]
-            elif existing_row is None or (
-                    raw_input is not None
-                    and normalize_name(raw_input) != normalize_name(existing_row[2])):
+            elif ("canonical_name" in cl.model_fields_set
+                    or existing_row is None or (
+                        raw_input is not None
+                        and normalize_name(raw_input) != normalize_name(existing_row[2]))):
+                # Explicit null/empty canonical_name means the user cleared the
+                # mapping: re-resolve from the current raw_name rather than
+                # silently preserving the old canonical id. Older clients that
+                # omit the field keep the compatibility behaviour below.
                 resolved = resolve_canonical(
                     effective_raw, None, master_map, alias_map=alias_map)
                 canonical_id = resolved["id"] if resolved else None
