@@ -1,6 +1,6 @@
 import { useAnimatedList } from '../lib/use-animated-list'
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router'
 import { PublicHeader } from '../components/PublicHeader'
 import { SkeletonRegion } from '../components/LoadingSkeleton'
 import { RecipeSource } from '../components/RecipeSource'

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router'
 import logoUrl from '../assets/logo.svg'
 import logoDarkUrl from '../assets/logo-dark.svg'
 import { isLoggedIn, logout } from '../lib/auth'

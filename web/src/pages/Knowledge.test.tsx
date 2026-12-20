@@ -11,7 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { AppRoutes } from '../App'
 import { LanguageProvider } from '../lib/LanguageProvider'
 import type { KnowledgeResult } from '../lib/knowledge'

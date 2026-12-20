@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { domAnimation, LazyMotion, useInView, useReducedMotion } from 'motion/react'
 import * as m from 'motion/react-m'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import logoUrl from '../assets/logo.svg'
 import logoDarkUrl from '../assets/logo-dark.svg'
 import { Accordion, AccordionItem, Button } from '../components/landing-primitives'

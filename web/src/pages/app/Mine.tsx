@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from 'react'
 import { LoadingSkeleton } from '../../components/LoadingSkeleton'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router'
 import {
   getStoredUserEmail,
   getStoredUserName,

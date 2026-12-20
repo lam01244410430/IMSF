@@ -15,7 +15,7 @@ import {
   within,
 } from '@testing-library/react'
 import type { ReactElement } from 'react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { LandingPage } from './Landing'
 import { LanguageProvider } from '../lib/LanguageProvider'
 
