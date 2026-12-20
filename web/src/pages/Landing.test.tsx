@@ -220,6 +220,21 @@ describe('FAQ accordion', () => {
   })
 })
 
+describe('footer', () => {
+  it.each([
+    ['zh-CN', '联系我们', '隐私政策', '服务条款'],
+    ['vi', 'Liên hệ với chúng tôi', 'Chính sách bảo mật', 'Điều khoản dịch vụ'],
+    ['en', 'Contact us', 'Privacy policy', 'Terms of service'],
+  ])('links to the contact and legal pages in %s', (lang, contact, privacy, terms) => {
+    window.localStorage.setItem('imsf.lang', lang)
+    renderLanding()
+    const footer = within(screen.getByRole('contentinfo'))
+    expect(hrefOf(footer.getByRole('link', { name: contact }))).toBe('/contact')
+    expect(hrefOf(footer.getByRole('link', { name: privacy }))).toBe('/privacy')
+    expect(hrefOf(footer.getByRole('link', { name: terms }))).toBe('/terms')
+  })
+})
+
 describe('language switching', () => {
   it('switching to English changes the landing copy on the same route', () => {
     renderLanding()

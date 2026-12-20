@@ -332,7 +332,12 @@ function Footer() {
           <Link to="/" className="landing-brand" aria-label="IMSF"><img className="landing-logo" src={theme === 'dark' ? logoDarkUrl : logoUrl} alt="IMSF" /></Link>
           <p>{t['footer.tagline']}</p>
         </div>
-        <nav aria-label={t['footer.product']}><NavLinks /></nav>
+        <nav aria-label={t['footer.product']}>
+          <NavLinks />
+          <Link to="/contact">{t['footer.contact']}</Link>
+          <Link to="/privacy">{t['footer.privacy']}</Link>
+          <Link to="/terms">{t['footer.terms']}</Link>
+        </nav>
         <div className="showcase-footer-account">
           <Button variant="link" asChild><Link to={authed ? '/app' : '/login'}>{authed ? t['footer.enterApp'] : t['footer.login']}</Link></Button>
           <LanguageSwitcher />
