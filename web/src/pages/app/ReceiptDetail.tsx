@@ -244,8 +244,17 @@ export function ReceiptDetailPage() {
     } catch (err) {
       const status = (err as Error & { status?: number }).status
       if (status === 409) {
-        setReprocessError('小票状态已更新，请查看最新结果。')
-        load()
+        const message = err instanceof Error ? err.message : ''
+        if (message.includes('image file is missing')) {
+          // The backend rolled the reset back in this case: keep the user's
+          // unsubmitted edits instead of refetching over them.
+          setReprocessError('找不到原始图片，请重新上传这张小票。')
+        } else if (message.includes('inventory or ledger entries')) {
+          setReprocessError('这张小票已生成库存或记账记录，无法重新识别。')
+        } else {
+          setReprocessError('小票状态已更新，请查看最新结果。')
+          load()
+        }
       } else {
         setReprocessError(err instanceof Error ? err.message : '重新识别失败')
       }

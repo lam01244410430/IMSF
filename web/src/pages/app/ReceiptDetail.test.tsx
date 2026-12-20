@@ -148,6 +148,22 @@ describe('ReceiptDetailPage review editing', () => {
     expect(screen.queryByText('大米 5kg')).toBeNull()
   })
 
+  it('keeps unsubmitted edits and explains the cause when the original image is missing', async () => {
+    reprocessStatus = 409
+    reprocessErrorBody = { detail: 'Receipt image file is missing; upload the receipt again' }
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderPage()
+    expect(await screen.findByText('大米 5kg')).toBeDefined()
+
+    const unitPrice = screen.getByLabelText('单价') as HTMLInputElement
+    fireEvent.change(unitPrice, { target: { value: '80' } })
+    fireEvent.click(screen.getByRole('button', { name: '重新识别' }))
+
+    expect(await screen.findByText('找不到原始图片，请重新上传这张小票。')).toBeDefined()
+    expect((screen.getByLabelText('单价') as HTMLInputElement).value).toBe('80')
+    expect(screen.queryByText('小票状态已更新，请查看最新结果。')).toBeNull()
+  })
+
   it('shows reprocess in review and surfaces a 409 without dropping the receipt', async () => {
     reprocessStatus = 409
     reprocessErrorBody = { detail: "Cannot reprocess a receipt with status 'completed'" }
