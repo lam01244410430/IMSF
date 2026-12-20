@@ -302,7 +302,8 @@ def _confirm_body_from_detail(detail, price_overrides=None):
         lines.append({"line_id": ln["id"], "quantity": ln["quantity"],
                       "unit": ln["unit"], "price": price,
                       "is_stock_item": ln["is_stock_item"]})
-    return {"lines": lines}
+    return {"lines": lines,
+            "base_line_ids": [ln["id"] for ln in detail["lines"]]}
 
 
 def test_confirm_fixes_mismatch_then_second_confirm_409(db_engine, monkeypatch):
@@ -434,6 +435,41 @@ def test_confirm_omitted_existing_line_is_deleted(db_engine, monkeypatch):
     assert all(ln["raw_name"] != "鸡蛋" for ln in d2["lines"])
     assert sum(ln["price"] for ln in d2["lines"]) == 100.00
     assert d2["inventory_created"] == 4
+
+
+def test_confirm_stale_base_line_ids_409_without_deleting_new_line(
+        db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    d = get_detail(rid)
+    stale_body = _confirm_body_from_detail(d)
+
+    first = json.loads(json.dumps(stale_body))  # same base, independent copy
+    first["lines"].append({
+        "line_id": None,
+        "raw_name": "鲜鸡蛋 10枚",
+        "canonical_name": "鸡蛋",
+        "quantity": 1,
+        "unit": "盒",
+        "price": 1.00,  # sum 96.00 vs total 100.00 -> still needs_review
+        "is_stock_item": True,
+    })
+    r = client.post(f"/api/v2/receipts/{rid}/confirm", json=first,
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "needs_review"
+    assert len(r.json()["lines"]) == 6
+
+    # A draft opened before that save still has the old base line set. It
+    # must be rejected rather than silently treating the inserted line as
+    # user-deleted because the stale payload omits it.
+    r = client.post(f"/api/v2/receipts/{rid}/confirm", json=stale_body,
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+    after = get_detail(rid)
+    assert after["status"] == "needs_review"
+    assert len(after["lines"]) == 6
+    assert any(ln["raw_name"] == "鲜鸡蛋 10枚" for ln in after["lines"])
 
 
 def test_confirm_new_line_validation_422(db_engine, monkeypatch):

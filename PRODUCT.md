@@ -203,8 +203,10 @@ Constraints that future work must preserve:
   queue and WebSocket are deferred; D-F2 receipt reprocess is still
   absent, so the 重新识别 buttons stay hidden. (D-F3 is closed: confirm
   accepts a full corrected line set — updates existing lines, inserts
-  `line_id: null` lines with `raw_name`, deletes omitted lines, and
-  accepts `canonical_name` for master-ingredient mapping. Dark mode
+  `line_id: null` lines with `raw_name`, deletes omitted lines,
+  accepts `canonical_name` for master-ingredient mapping, and uses
+  optional `base_line_ids` to reject stale concurrent review drafts.
+  Dark mode
   shipped in Dashboard Phase A; the `#D32F2F` error-text gap is closed
   too — all light error text is now `#B71C1C`.)
 

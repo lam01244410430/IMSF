@@ -16,7 +16,9 @@
   lines are the receipt's full corrected line set: existing IDs are
   updated, omitted existing lines are deleted, and line_id=null inserts
   a user-added line (raw_name required). canonical_name optionally maps
-  a line to an existing master ingredient. Applies the corrections,
+  a line to an existing master ingredient. Optional base_line_ids are an
+  optimistic-concurrency guard against overwriting a line set changed by
+  another review session (mismatch → 409). Applies the corrections,
   re-runs the §6.4 reconciliation on the corrected lines; if it passes,
   creates inventory_items for is_stock_item lines (same expiry logic as
   the worker) and marks completed; if it still fails, stays needs_review
@@ -90,6 +92,10 @@ class ConfirmLine(BaseModel):
 
 class ConfirmBody(BaseModel):
     lines: list[ConfirmLine] = Field(min_length=1)
+    # Optional optimistic-concurrency guard: ids of the server-side line set
+    # the client's draft was built from. First-party clients send it; older
+    # clients may omit it for backwards compatibility.
+    base_line_ids: list[uuid.UUID] | None = None
 
 
 def _load_master_map(conn) -> dict[str, dict]:
@@ -302,6 +308,14 @@ def confirm_receipt(receipt_id: uuid.UUID,
             {"rid": receipt_id},
         ).all()
         by_id = {str(r[0]): r for r in existing}
+        if body.base_line_ids is not None:
+            existing_ids = {r[0] for r in existing}
+            if (set(body.base_line_ids) != existing_ids
+                    or len(body.base_line_ids) != len(existing_ids)):
+                raise HTTPException(
+                    status_code=409,
+                    detail="receipt lines changed since this review draft"
+                           " was opened; refresh and retry")
         master_map = _load_master_map(conn)
         alias_map = _load_alias_map(conn, master_map)
         master_by_id = {entry["id"]: entry for entry in master_map.values()}

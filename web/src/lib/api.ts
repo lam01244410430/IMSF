@@ -25,6 +25,8 @@
  *   no longer needs_review; 422 for an invalid line. The payload is the
  *   full corrected line set: existing ids update, omitted ids delete,
  *   and `line_id: null` inserts a user-added line (`raw_name` required).
+ *   `base_line_ids` is the server line-set version the draft was built
+ *   from; if another review session changed it, confirm returns 409.
  * - GET /equipments?household_id → `[equipment]` with
  *   `next_maintenance_date` + `days_until_maintenance`;
  *   GET /equipments/{id}/maintenance → history, newest first;
@@ -446,11 +448,17 @@ export function getReceipt(id: string): Promise<ReceiptDetail> {
   return apiGetJson<ReceiptDetail>(`/api/v2/receipts/${id}`)
 }
 
-export async function confirmReceipt(id: string, lines: ConfirmLineInput[]): Promise<ReceiptDetail> {
+export async function confirmReceipt(
+  id: string,
+  lines: ConfirmLineInput[],
+  baseLineIds?: string[],
+): Promise<ReceiptDetail> {
   const res = await apiFetch(`/api/v2/receipts/${id}/confirm`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ lines }),
+    body: JSON.stringify(
+      baseLineIds ? { lines, base_line_ids: baseLineIds } : { lines },
+    ),
   })
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as { detail?: string } | null

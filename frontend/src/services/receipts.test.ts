@@ -72,10 +72,11 @@ describe('receipts API paths', () => {
         line_id: null, quantity: 1, unit: '个', price: 3.5, is_stock_item: true,
         raw_name: '鲜鸡蛋 10枚', canonical_name: '鸡蛋',
       },
-    ])
+    ], ['l-1'])
     const call = taroMock.request.mock.calls[0][0] as { method: string; data: unknown }
     expect(call.method).toBe('POST')
     expect(call.data).toEqual({
+      base_line_ids: ['l-1'],
       lines: [
         {
           line_id: 'l-1', quantity: 2, unit: '瓶', price: 4, is_stock_item: true,

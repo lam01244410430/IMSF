@@ -131,6 +131,8 @@ nhau ở cả 2 platform).
 D-F3 đã đóng: payload confirm là toàn bộ line set sau sửa; dòng client thêm
 gửi `line_id: null` + `raw_name`, backend insert dòng mới, cập nhật dòng cũ,
 xóa dòng bị bỏ khỏi payload và nhận `canonical_name` để map master ingredient.
+`base_line_ids` ghi lại line set server mà draft dựa trên; nếu session khác
+đã thêm/xóa dòng thì confirm trả 409 thay vì xóa nhầm.
 
 ## Step 4 — App shell + Screen 01
 
@@ -223,7 +225,8 @@ xóa dòng bị bỏ khỏi payload và nhận `canonical_name` để map master
   `raw_name` + `canonical_name`; `line_id: null` insert dòng mới và payload
   là toàn bộ line set (dòng bị bỏ khỏi payload bị xóa). `canonical_name`
   phải trùng một master ingredient hiện có — vẫn chưa có endpoint search
-  ingredient. Payload confirm gửi `price` = tiểu kế (qty × đơn giá).
+  ingredient. Payload confirm gửi `price` = tiểu kế (qty × đơn giá) và
+  `base_line_ids` của server draft gốc để chống ghi đè khi hai phiên cùng sửa.
 - **Copy KHÔNG trong doc (ghi vào báo cáo cuối):** header completed
   「小票详情」; message lỗi giá 「请输入金额」/「金额不能为负数」/
   「优惠金额不能为正数」và unit 「请选择单位」 (doc chỉ cho 数量/2dp/raw_name).

@@ -183,6 +183,7 @@ describe('Screen 03 — Needs Review', () => {
       expect(confirmCall()).toBeTruthy()
     })
     expect(confirmCall()?.data).toEqual({
+      base_line_ids: ['l-1', 'l-2'],
       lines: [
         {
           line_id: 'l-1', quantity: 2, unit: '个', price: 4, is_stock_item: true,
@@ -270,14 +271,21 @@ describe('Screen 03 — Needs Review', () => {
     })
     const confirmCalls = () => vi.mocked(taroMock.request).mock.calls
       .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/confirm'))
-      .map((c) => c[0] as { data?: { lines?: Array<{ line_id: string | null }> } })
+      .map((c) => c[0] as {
+        data?: {
+          lines?: Array<{ line_id: string | null }>
+          base_line_ids?: string[]
+        }
+      })
     expect(confirmCalls()[0]?.data?.lines?.[2]?.line_id).toBeNull()
+    expect(confirmCalls()[0]?.data?.base_line_ids).toEqual(['l-1', 'l-2'])
 
     fireEvent.click(screen.getByText('确认并入库'))
     await waitFor(() => {
       expect(confirmCalls().length).toBeGreaterThan(1)
     })
     expect(confirmCalls()[1]?.data?.lines?.[2]?.line_id).toBe('l-new')
+    expect(confirmCalls()[1]?.data?.base_line_ids).toEqual(['l-1', 'l-2', 'l-new'])
   })
 
   it('deletes a line with a 5s undo bar', async () => {

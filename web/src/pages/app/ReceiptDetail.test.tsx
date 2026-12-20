@@ -69,7 +69,10 @@ function renderPage() {
 
 describe('ReceiptDetailPage review editing', () => {
   let fetchMock: ReturnType<typeof vi.fn>
-  let confirmBodies: Array<{ lines: Array<Record<string, unknown>> }>
+  let confirmBodies: Array<{
+    lines: Array<Record<string, unknown>>
+    base_line_ids?: string[]
+  }>
   let confirmResponse: ReceiptDetailType
   let initialDetail: ReceiptDetailType
 
@@ -115,6 +118,7 @@ describe('ReceiptDetailPage review editing', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
 
     await waitFor(() => expect(confirmBodies).toHaveLength(1))
+    expect(confirmBodies[0].base_line_ids).toEqual(['l-1'])
     expect(confirmBodies[0].lines).toHaveLength(2)
     expect(confirmBodies[0].lines[0]).toMatchObject({
       line_id: 'l-1', raw_name: '大米 5kg', canonical_name: 'Gạo',
@@ -190,9 +194,11 @@ describe('ReceiptDetailPage review editing', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
     await waitFor(() => expect(confirmBodies).toHaveLength(1))
     expect(confirmBodies[0].lines[1].line_id).toBeNull()
+    expect(confirmBodies[0].base_line_ids).toEqual(['l-1'])
 
     fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
     await waitFor(() => expect(confirmBodies).toHaveLength(2))
     expect(confirmBodies[1].lines[1].line_id).toBe('l-new')
+    expect(confirmBodies[1].base_line_ids).toEqual(['l-1', 'l-new'])
   })
 })

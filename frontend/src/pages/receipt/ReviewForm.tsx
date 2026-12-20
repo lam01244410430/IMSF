@@ -182,7 +182,11 @@ export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
     const sentSum = reviewLinesSum(lines)
     setConfirming(true)
     try {
-      const res = await confirmReceipt(detail.id, payload)
+      const res = await confirmReceipt(
+        detail.id,
+        payload,
+        currentDetail.lines.map((line) => line.id),
+      )
       // HTTP 200 nghĩa là các dòng đã xóa trong payload đã được backend ghi;
       // snapshot undo trước-submit giờ chứa id không còn tồn tại.
       useReviewDraftStore.getState().dismissRemoved()

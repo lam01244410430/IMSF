@@ -189,7 +189,11 @@ export function ReceiptDetailPage() {
     }
     setConfirming(true)
     try {
-      const res = await confirmReceipt(detail.id, lines)
+      const res = await confirmReceipt(
+        detail.id,
+        lines,
+        detail.lines.map((line) => line.id),
+      )
       const sum = round2(lines.reduce((acc, l) => acc + l.price, 0))
       setDetail(res)
       if (res.status === 'completed') {
