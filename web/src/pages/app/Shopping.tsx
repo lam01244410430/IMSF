@@ -6,7 +6,7 @@
  * and complete the list. Completed lists stay visible read-only.
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import {
   addShoppingListItem,
   completeShoppingList,

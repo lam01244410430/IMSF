@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from 'react'
 import { LoadingSkeleton } from '../../components/LoadingSkeleton'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import {
   listReceipts,
   RECEIPT_STATUS_LABELS,

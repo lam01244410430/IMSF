@@ -7,7 +7,7 @@
  * Màn 02 và Màn 03 là cùng một page instance đổi nội dung theo status, nên
  * KHÔNG cần redirectTo khi needs_review: back không bao giờ về spinner cũ
  * vì stack chỉ có một trang receipt (đúng ý đồ của doc §5.2).
- * 重新识别 ẨN ở cả hai màn (D-F2 — backend không có endpoint reprocess).
+ * 重新识别 hiện ở failed + needs_review qua endpoint reprocess (D-F2).
  */
 import { useEffect, useState } from 'react'
 import { Text, View } from '@tarojs/components'
@@ -35,18 +35,19 @@ export default function ReceiptDetail() {
   const polling = useReceiptPolling(id || null, { enabled: !hardStopped })
   const data = polling.data
 
-  // Đồng hồ job age (ticking mỗi giây) — timeout tính từ created_at (tuổi
-  // thật của job), không phải từ lúc mở màn.
+  // Đồng hồ job age (ticking mỗi giây) — timeout tính từ
+  // processing_started_at (upload/reprocess hiện tại), không phải lúc mở màn.
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
 
-  const createdAtMs = data?.created_at ? new Date(data.created_at).getTime() : null
+  const processingStartedAt = data?.processing_started_at ?? data?.created_at
+  const processingStartedAtMs = processingStartedAt ? new Date(processingStartedAt).getTime() : null
   const jobElapsedMs =
-    createdAtMs !== null && !Number.isNaN(createdAtMs)
-      ? Math.max(0, nowMs - createdAtMs)
+    processingStartedAtMs !== null && !Number.isNaN(processingStartedAtMs)
+      ? Math.max(0, nowMs - processingStartedAtMs)
       : polling.elapsedMs
   const terminal = !!data && isTerminalStatus(data.status)
   const isSoftTimeout = !!data && !terminal && jobElapsedMs >= RECEIPT_POLL_SOFT_TIMEOUT_MS
@@ -111,6 +112,7 @@ export default function ReceiptDetail() {
             jobElapsedMs={jobElapsedMs}
             isSoftTimeout={isSoftTimeout}
             isHardTimeout={isHardTimeout}
+            refetch={() => void polling.refetch()}
           />
         )
       ) : null}

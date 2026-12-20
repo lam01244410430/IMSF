@@ -1,8 +1,8 @@
 /**
  * ProcessingPanel — Màn 02 处理中 (§5.2): checklist 3 bước determinate
  * (KHÔNG % giả), đồng hồ đã trôi, soft/hard timeout, failure, success
- * tại chỗ (completed). 重新识别 ẨN (D-F2 — backend không có endpoint
- * reprocess, §10.2).
+ * tại chỗ (completed). Failed cho phép 重新识别 qua endpoint reprocess
+ * (D-F2), luôn xác nhận trước vì kết quả OCR cũ bị xóa.
  *
  * Ánh xạ bước từ status (API chỉ cho pending/processing, không có sub-step):
  * pending → bước 1 active; processing → bước 1 xong, bước 2 active, bước 3 chờ.
@@ -19,6 +19,7 @@ import type { ReceiptDetail } from '../../services/receipts'
 import { formatElapsed, formatRelativeDate } from '../../utils/format'
 import { useUiStore } from '../../store/ui'
 import { goBackOrUpload, goFridge, goUpload } from '../../config/routes'
+import { useReprocessReceipt } from './useReprocessReceipt'
 import { tokens } from '../../ui/tokens'
 
 const STEPS = [
@@ -83,13 +84,15 @@ export interface ProcessingPanelProps {
   jobElapsedMs: number
   isSoftTimeout: boolean
   isHardTimeout: boolean
+  refetch: () => void
 }
 
-export default function ProcessingPanel({ detail, jobElapsedMs, isSoftTimeout, isHardTimeout }: ProcessingPanelProps) {
+export default function ProcessingPanel({ detail, jobElapsedMs, isSoftTimeout, isHardTimeout, refetch }: ProcessingPanelProps) {
   // FE-04 (§12.6): desktop two columns — thumbnail left, steps right.
   const isDesktop = useIsDesktop()
   const imageQuery = useReceiptImage(detail.id)
   const imageSrc = imageQuery.data
+  const { reprocessing, requestReprocess } = useReprocessReceipt(detail.id, refetch)
 
   const reupload = () => {
     useUiStore.getState().setOpenCameraOnShow(true)
@@ -157,9 +160,12 @@ export default function ProcessingPanel({ detail, jobElapsedMs, isSoftTimeout, i
           <Text style={{ fontSize: 14, color: tokens.color.onSurfaceVariant, textAlign: isDesktop ? 'left' : 'center' }}>
             {detail.error_message || '识别失败，请重新拍摄或上传更清晰的图片。'}
           </Text>
-          <View style={{ marginTop: 8, width: '100%' }}>
+          <View style={{ marginTop: 8, width: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
             <Button variant='primary' size='large' block onClick={reupload}>
               重新上传
+            </Button>
+            <Button variant='outline' size='large' block loading={reprocessing} onClick={() => void requestReprocess()}>
+              重新识别
             </Button>
           </View>
           {imageSrc ? (

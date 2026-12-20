@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router'
 import { PublicHeader } from '../components/PublicHeader'
 import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { isLoggedIn } from '../lib/auth'

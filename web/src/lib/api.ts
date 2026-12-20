@@ -25,6 +25,8 @@
  *   /shopping-lists/{id}/complete makes the list read-only/done.
  * - GET /receipts?household_id → `[receipt]` (no lines);
  *   GET /receipts/{id} → receipt + `lines` + `inventory_created`;
+ *   POST /receipts/{id}/reprocess (no body) → 202 `{id,status:"pending"}`;
+ *   only failed/needs_review, clears the OCR line set server-side.
  *   POST /receipts/{id}/confirm `{lines: [{line_id, quantity, unit,
  *   price, is_stock_item, raw_name?, canonical_name?}]}` → 200; 409 when
  *   no longer needs_review; 422 for an invalid line. The payload is the
@@ -235,6 +237,8 @@ export interface Receipt {
   ocr_raw_text: string | null
   error_message: string | null
   processed_at: string | null
+  /** Reset on upload/reprocess; null for legacy rows. */
+  processing_started_at?: string | null
   created_at: string | null
   updated_at: string | null
 }
@@ -562,6 +566,19 @@ export function listReceipts(
 
 export function getReceipt(id: string): Promise<ReceiptDetail> {
   return apiGetJson<ReceiptDetail>(`/api/v2/receipts/${id}`)
+}
+
+export async function reprocessReceipt(id: string): Promise<{ id: string; status: ReceiptStatus }> {
+  const res = await apiFetch(`/api/v2/receipts/${id}/reprocess`, { method: 'POST' })
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { detail?: string } | null
+    const err = new Error(
+      typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`,
+    ) as Error & { status?: number }
+    err.status = res.status
+    throw err
+  }
+  return (await res.json()) as { id: string; status: ReceiptStatus }
 }
 
 export async function confirmReceipt(

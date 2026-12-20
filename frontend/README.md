@@ -125,8 +125,11 @@ nhau ở cả 2 platform).
 
 ## Mục mở còn lại (design doc §10.2)
 
-- **D-F2 (reprocess endpoint):** backend KHÔNG có endpoint reprocess — cả hai
-  nút 重新识别 (Màn 02 + 03) đều ẨN. Chỉ hiện 重新上传.
+- **D-F2 đã đóng:** `POST /receipts/{id}/reprocess` chỉ nhận
+  `failed`/`needs_review`, xóa OCR line set cũ, reset receipt về `pending` và
+  queue lại cùng ảnh gốc. Hai nút 重新识别 (Màn 02 + 03) hiện lại nhưng luôn
+  qua `confirmDialog` vì thao tác xóa cả chỉnh sửa chưa submit. Polling/timeout
+  dùng `processing_started_at` của pass hiện tại, không dùng `created_at` gốc.
 
 D-F3 đã đóng: payload confirm là toàn bộ line set sau sửa; dòng client thêm
 gửi `line_id: null` + `raw_name`, backend insert dòng mới, cập nhật dòng cũ,

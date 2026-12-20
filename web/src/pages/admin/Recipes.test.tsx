@@ -3,7 +3,7 @@
  * publish / hide / republish (contract §2 #10–#12).
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminRecipesPage } from './Recipes'
 

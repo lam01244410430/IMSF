@@ -2,7 +2,7 @@
  * Admin Audit tests — filterable, paginated audit list (contract §2 #13).
  */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminAuditPage } from './Audit'
 

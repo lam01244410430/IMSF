@@ -9,6 +9,7 @@ import {
   isTerminalStatus,
   listReceipts,
   pollIntervalFor,
+  reprocessReceipt,
 } from './receipts'
 import { STORAGE_KEYS } from './auth'
 
@@ -59,6 +60,15 @@ describe('receipts API paths', () => {
     expect(taroMock.request).toHaveBeenCalledWith(
       expect.objectContaining({ url: expect.stringContaining('/api/v2/receipts/r-1') }),
     )
+  })
+
+  it('reprocessReceipt: POST /receipts/{id}/reprocess không body', async () => {
+    taroMock.request.mockResolvedValue({ statusCode: 202, data: { id: 'r-1', status: 'pending' } })
+    await reprocessReceipt('r-1')
+    const call = taroMock.request.mock.calls[0][0] as { method: string; url: string; data: unknown }
+    expect(call.method).toBe('POST')
+    expect(call.url).toContain('/api/v2/receipts/r-1/reprocess')
+    expect(call.data).toBeUndefined()
   })
 
   it('confirmReceipt: POST body đúng shape, dòng thêm line_id null + raw_name (D-F3)', async () => {
