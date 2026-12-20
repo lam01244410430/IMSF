@@ -290,6 +290,21 @@ describe('Screen 03 — Needs Review', () => {
     fireEvent.click(screen.getByText('撤销'))
     expect(await screen.findByText('伊利纯牛奶 250ml')).toBeTruthy()
   })
+
+  it('clears undo after a confirm persists the deletion', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    confirmResponse = detail({ status: 'needs_review' })
+    renderPage()
+    expect(await screen.findByText('伊利纯牛奶 250ml')).toBeTruthy()
+    fireEvent.click(screen.getAllByText('删除此行')[0])
+    expect(screen.getByText('已删除 1 行')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('确认并入库'))
+    await waitFor(() => {
+      expect(useReviewDraftStore.getState().lastRemoved).toBeNull()
+    })
+    expect(screen.queryByText('已删除 1 行')).toBeNull()
+  })
 })
 
 /** FE-04 desktop two-column (design doc §12.6). */
