@@ -43,6 +43,12 @@ function isRetryable(err: unknown): boolean {
   )
 }
 
+function isAccountDisabledError(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 403) return false
+  const detail = (err.data as { detail?: unknown } | undefined)?.detail
+  return detail === 'Account disabled'
+}
+
 async function doRequest<T>(path: string, opts: RequestOptions): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (opts.auth !== false) {
@@ -76,6 +82,11 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     try {
       return await doRequest<T>(path, opts)
     } catch (err) {
+      if (isAccountDisabledError(err)) {
+        clearTokens()
+        notifySessionExpired()
+        throw err
+      }
       if (err instanceof ApiError && err.status === 401 && opts.auth !== false && !refreshed) {
         refreshed = true
         try {

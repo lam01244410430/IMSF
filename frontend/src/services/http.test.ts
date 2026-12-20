@@ -83,6 +83,27 @@ describe('request — 401 + refresh single-flight', () => {
     expect(taroMock.getStorageSync(STORAGE_KEYS.refresh)).toBe('')
     expect(handler).toHaveBeenCalledTimes(1)
   })
+
+  it('403 Account disabled → xóa token + báo session expired, không refresh loop', async () => {
+    const handler = vi.fn()
+    setSessionExpiredHandler(handler)
+    taroMock.request.mockResolvedValue(mockOk({ detail: 'Account disabled' }, 403))
+    await expect(request('/fridge?household_id=h-1')).rejects.toMatchObject({ status: 403 })
+    expect(taroMock.getStorageSync(STORAGE_KEYS.access)).toBe('')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.refresh)).toBe('')
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(taroMock.request).toHaveBeenCalledTimes(1)
+  })
+
+  it('403 do mất quyền household KHÔNG phải account disabled → không xóa session', async () => {
+    const handler = vi.fn()
+    setSessionExpiredHandler(handler)
+    taroMock.request.mockResolvedValue(mockOk({ detail: 'household_id does not belong to user' }, 403))
+    await expect(request('/fridge?household_id=h-1')).rejects.toMatchObject({ status: 403 })
+    expect(taroMock.getStorageSync(STORAGE_KEYS.access)).toBe('access-old')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.refresh)).toBe('refresh-valid')
+    expect(handler).not.toHaveBeenCalled()
+  })
 })
 
 describe('request — retry policy', () => {

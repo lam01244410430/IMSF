@@ -211,11 +211,14 @@ export default function Fridge() {
   })
 
   const items = query.data ?? []
-  const hasCachedData = query.data !== undefined
-  const urgentCount = items.filter((item) => item.days_left !== null && item.days_left <= 3).length
+  const isAuthorizationError =
+    query.error instanceof ApiError && (query.error.status === 401 || query.error.status === 403)
+  const hasVisibleCachedData = query.data !== undefined && !isAuthorizationError
+  const visibleItems = hasVisibleCachedData ? items : []
+  const urgentCount = visibleItems.filter((item) => item.days_left !== null && item.days_left <= 3).length
   const groupedItems = GROUP_ORDER.map((tone) => ({
     tone,
-    items: items.filter((item) => expiryTone(item) === tone),
+    items: visibleItems.filter((item) => expiryTone(item) === tone),
   })).filter((group) => group.items.length > 0)
 
   function busyFor(itemId: string): boolean {
@@ -274,7 +277,7 @@ export default function Fridge() {
           </View>
         ) : query.isLoading && showSkeleton ? (
           <Skeleton rows={5} />
-        ) : query.isError && !hasCachedData ? (
+        ) : query.isError && !hasVisibleCachedData ? (
           <View
             style={{
               backgroundColor: tokens.color.surface,
@@ -313,7 +316,7 @@ export default function Fridge() {
                 </Text>
               </View>
             ) : null}
-            {items.length === 0 ? (
+            {visibleItems.length === 0 ? (
               <EmptyState
                 icon='image'
                 title='冰箱还是空的'

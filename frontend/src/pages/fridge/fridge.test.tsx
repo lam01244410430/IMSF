@@ -190,6 +190,26 @@ describe('Fridge page', () => {
     expect(screen.queryByText('加载冰箱失败，请检查网络后重试')).toBeNull()
   })
 
+  it('refresh bị 403 sau khi có dữ liệu → ẩn cached inventory vì quyền không còn hợp lệ', async () => {
+    let pullDownRefresh: (() => Promise<void>) | undefined
+    taroMock.usePullDownRefresh.mockImplementation((cb: () => Promise<void>) => {
+      pullDownRefresh = cb
+    })
+    renderFridge()
+    expect(await screen.findByText('牛奶')).toBeTruthy()
+    taroMock.request.mockImplementation(async (opts: { url: string }) => {
+      if (opts.url.includes('/api/v2/fridge')) {
+        return { statusCode: 403, data: { detail: 'household_id does not belong to user' } }
+      }
+      return { statusCode: 200, data: [] }
+    })
+    await pullDownRefresh?.()
+    expect(await screen.findByText('加载冰箱失败，请检查网络后重试')).toBeTruthy()
+    expect(screen.queryByText('牛奶')).toBeNull()
+    expect(screen.queryByText('gạo')).toBeNull()
+    expect(screen.queryByText('刷新失败，当前显示的是上次加载的数据')).toBeNull()
+  })
+
   it('API lỗi ngay lần tải đầu → panel lỗi có nút 重试', async () => {
     taroMock.request.mockImplementation(async (opts: { url: string }) => {
       if (opts.url.includes('/api/v2/fridge')) return { statusCode: 400, data: { detail: 'bad' } }
