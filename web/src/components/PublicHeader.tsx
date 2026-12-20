@@ -7,6 +7,7 @@ import { useLanguage } from '../lib/i18n'
 import { useTheme } from '../lib/theme'
 import { LanguageSwitcher } from './LanguageSwitcher'
 import { ThemeToggle } from './ThemeToggle'
+import { OverlayMotion, OverlayPresence } from './OverlayMotion'
 
 /**
  * Public header shared by the blog pages (/blog, /blog/:id) and
@@ -103,14 +104,14 @@ export function PublicHeader() {
       >
         {drawerOpen ? '✕' : '☰'}
       </button>
-      {drawerOpen ? (
+      <OverlayPresence>{drawerOpen ? (
         <>
-          <div
+          <OverlayMotion kind="backdrop"
             className="landing-drawer-overlay"
             aria-hidden="true"
             onClick={closeDrawer}
           />
-          <div
+          <OverlayMotion kind="drawer"
             id="public-drawer"
             className="landing-drawer"
             role="dialog"
@@ -172,9 +173,9 @@ export function PublicHeader() {
                 </Link>
               </>
             )}
-          </div>
+          </OverlayMotion>
         </>
-      ) : null}
+      ) : null}</OverlayPresence>
     </header>
   )
 }

@@ -2708,6 +2708,12 @@ select:focus-visible {
   background: var(--im-surface-2);
 }
 
+.blog-card-cover-frame { overflow: clip; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .blog-card-cover-frame img { transition: scale .2s ease-out; }
+  .blog-card-link:hover .blog-card-cover-frame img { scale: 1.04; }
+}
+
 /* No cover: honest var(--im-surface-2) frame + outline image icon, NO stock photo. */
 .blog-card-cover-empty {
   display: flex;
@@ -2776,23 +2782,6 @@ select:focus-visible {
 .blog-skeleton-cover,
 .blog-skeleton-line {
   background: var(--im-surface-2);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .blog-skeleton-cover,
-  .blog-skeleton-line {
-    animation: blog-skeleton-pulse 1.5s ease-in-out infinite;
-  }
-}
-
-@keyframes blog-skeleton-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
 }
 
 .blog-skeleton-line {
@@ -3723,6 +3712,34 @@ select:focus-visible {
 }
 
 .dash-skeleton .skeleton:first-child { width: 46%; }
+
+.route-motion { position: relative; }
+.route-motion-frame[data-exiting] {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  pointer-events: none;
+}
+
+.app-skeleton { display: grid; gap: 8px; padding-block: 8px; }
+.app-skeleton span {
+  display: block;
+  height: 1.15rem;
+  border-radius: 4px;
+  background: var(--im-surface-2);
+}
+.app-skeleton span:nth-child(2n) { width: 78%; }
+.app-skeleton span:last-child { width: 54%; }
+@media (prefers-reduced-motion: no-preference) {
+  .app-skeleton[data-active="true"] span,
+  :is(.blog-grid, .blog-article-skeleton)[data-active="true"] :is(.blog-skeleton-cover, .blog-skeleton-line) {
+    background: linear-gradient(105deg, var(--im-surface-2) 25%, color-mix(in srgb, var(--im-surface-2), var(--im-text) 12%) 48%, var(--im-surface-2) 72%) 0 0 / 220% 100%;
+    animation: app-shimmer 1.3s linear infinite;
+  }
+  @keyframes app-shimmer { to { background-position: -220% 0; } }
+  :is(button, .btn):not(:disabled):not([aria-disabled="true"]):active { scale: .98; }
+}
+button[aria-busy="true"] { cursor: progress; }
 .dash-skeleton .skeleton:last-child { width: 72%; }
 
 .dash-skeleton[data-active="false"] .skeleton {

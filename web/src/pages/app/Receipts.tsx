@@ -5,6 +5,7 @@
  * backend filters on exactly one status.
  */
 import { useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { Link } from 'react-router-dom'
 import {
   listReceipts,
@@ -101,13 +102,13 @@ export function ReceiptsPage() {
           </button>
         ))}
       </div>
-      {householdLoading && <p>加载中…</p>}
+      {householdLoading && <LoadingSkeleton label="加载中…" />}
       {householdError && <p className="page-error">{householdError}</p>}
       {error && <p className="page-error">{error}</p>}
       {!householdLoading && !householdError && !loading && receipts.length === 0 && (
         <p className="page-empty">没有符合条件的小票</p>
       )}
-      {loading && <p>加载中…</p>}
+      {loading && <LoadingSkeleton label="加载中…" />}
       <ul className="receipt-list">
         {receipts.map((r) => (
           <li key={r.id} className="receipt-row">

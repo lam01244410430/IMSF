@@ -34,6 +34,7 @@ import {
 } from '../lib/auth'
 import { useLanguage } from '../lib/i18n'
 import { Icon } from './Icon'
+import { OverlayMotion, OverlayPresence } from './OverlayMotion'
 
 function ChevronIcon({ open }: { open: boolean }) {
   return (
@@ -202,8 +203,8 @@ export function AccountMenu() {
         <span className="account-menu-name">{displayName}</span>
         <ChevronIcon open={open} />
       </button>
-      {open ? (
-        <div
+      <OverlayPresence>{open ? (
+        <OverlayMotion kind="flush"
           className="account-panel"
           role="menu"
           id={panelId}
@@ -277,8 +278,8 @@ export function AccountMenu() {
               </Link>
             </>
           )}
-        </div>
-      ) : null}
+        </OverlayMotion>
+      ) : null}</OverlayPresence>
     </span>
   )
 }

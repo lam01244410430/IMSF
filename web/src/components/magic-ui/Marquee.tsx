@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useInView, useReducedMotion } from 'motion/react'
+import { useInView } from 'motion/react'
+import { useMotionPreference } from '../../lib/motion-preference'
 
 // Magic UI: https://magicui.design/docs/components/marquee (MIT; see LICENSE.md)
 export function Marquee({ children, clone, pause, play }: {
@@ -10,7 +11,7 @@ export function Marquee({ children, clone, pause, play }: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const inView = useInView(ref)
-  const reduce = useReducedMotion()
+  const reduce = useMotionPreference()
   const [stopped, setStopped] = useState(false)
   const [visible, setVisible] = useState(!document.hidden)
   useEffect(() => {

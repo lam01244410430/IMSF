@@ -9,7 +9,9 @@
  * page. No bulk export, no delete, no password reset UI (v1 scope,
  * plan §4.7).
  */
+import { useAnimatedList } from '../../lib/use-animated-list'
 import { useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { Link } from 'react-router-dom'
 import {
   listAdminUsers,
@@ -24,6 +26,7 @@ import { AdminLoadError, AdminPager } from './common'
 const PAGE_SIZE = 20
 
 export function AdminUsersPage() {
+  const animateRows = useAnimatedList<HTMLTableSectionElement>()
   const { t, lang } = useLanguage()
   const [q, setQ] = useState('')
   const [appliedQ, setAppliedQ] = useState('')
@@ -147,8 +150,8 @@ export function AdminUsersPage() {
       </form>
       {error ? (
         <AdminLoadError onRetry={() => setAttempt((n) => n + 1)} />
-      ) : loading ? (
-        <p className="page-note">{t['admin.loading']}</p>
+      ) : loading && !items.length ? (
+        <LoadingSkeleton label={t['admin.loading']} />
       ) : items.length === 0 ? (
         <p className="page-empty">{t['admin.usersEmpty']}</p>
       ) : (
@@ -164,7 +167,7 @@ export function AdminUsersPage() {
                   <th>{t['admin.usersCreated']}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody ref={animateRows}>
                 {items.map((u) => (
                   <tr key={u.id}>
                     <td>

@@ -9,6 +9,7 @@
  * in this browser are stored in localStorage (`imsf2.notifications_seen`)
  * and no longer counted as unread. The server state is untouched.
  */
+import { useAnimatedList } from '../lib/use-animated-list'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getStoredHouseholdId } from '../lib/auth'
 import {
@@ -20,6 +21,8 @@ import {
   type AppNotification,
 } from '../lib/api'
 import { formatRelativeDate } from '../lib/format'
+import { LoadingSkeleton } from './LoadingSkeleton'
+import { OverlayMotion, OverlayPresence } from './OverlayMotion'
 
 const SEEN_KEY = 'imsf2.notifications_seen'
 
@@ -58,6 +61,7 @@ const TYPE_LABELS: Record<AppNotification['type'], string> = {
 }
 
 export function NotificationsBell() {
+  const animateRows = useAnimatedList<HTMLUListElement>()
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(false)
@@ -172,7 +176,7 @@ export function NotificationsBell() {
           </span>
         )}
       </button>
-      {open && (
+      <OverlayPresence>{open && (
         <>
           <button
             type="button"
@@ -180,17 +184,16 @@ export function NotificationsBell() {
             aria-label="关闭通知"
             onClick={() => setOpen(false)}
           />
-          <div className="notif-panel" role="dialog" aria-label="通知">
+          <OverlayMotion className="notif-panel" role="dialog" aria-label="通知">
             <div className="notif-panel-head">
               <h2>通知</h2>
-              <span className="notif-panel-note">已读状态仅保存在本浏览器</span>
             </div>
-            {loading && <p className="notif-empty">加载中…</p>}
+            {loading && !items.length && <LoadingSkeleton label="加载中…" />}
             {error && <p className="notif-error">{error}</p>}
             {!loading && !error && items.length === 0 && (
               <p className="notif-empty">暂无通知</p>
             )}
-            <ul className="notif-list">
+            <ul ref={animateRows} className="notif-list">
               {items.map((n) => {
                 const canRespond = n.type === 'lazy_tracking' && isOpenNotification(n)
                 const responded = n.status === 'responded'
@@ -214,6 +217,7 @@ export function NotificationsBell() {
                           type="button"
                           className="btn btn-sm"
                           disabled={actingId === n.id}
+                          aria-busy={actingId === n.id}
                           onClick={() => void respond(n, 'used_up')}
                         >
                           已用完
@@ -222,6 +226,7 @@ export function NotificationsBell() {
                           type="button"
                           className="btn btn-sm"
                           disabled={actingId === n.id}
+                          aria-busy={actingId === n.id}
                           onClick={() => void respond(n, 'extended')}
                         >
                           再放三天
@@ -232,9 +237,9 @@ export function NotificationsBell() {
                 )
               })}
             </ul>
-          </div>
+          </OverlayMotion>
         </>
-      )}
+      )}</OverlayPresence>
     </div>
   )
 }

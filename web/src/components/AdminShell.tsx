@@ -16,7 +16,9 @@
  * access on every request.
  */
 import { useEffect, useState, type ReactElement } from 'react'
-import { Link, Navigate, NavLink, Outlet } from 'react-router-dom'
+import { Link, Navigate, NavLink } from 'react-router-dom'
+import { AnimatedOutlet } from './RouteMotion'
+import { LoadingSkeleton } from './LoadingSkeleton'
 import { ApiError, AuthExpiredError } from '../lib/auth'
 import { getAdminMe } from '../lib/admin'
 import { useLanguage } from '../lib/i18n'
@@ -96,7 +98,7 @@ export function RequireAdmin({ children }: { children: ReactElement }) {
   if (state === 'loading') {
     return (
       <div className="page">
-        <p className="page-note">{t['admin.loading']}</p>
+        <LoadingSkeleton label={t['admin.loading']} />
       </div>
     )
   }
@@ -131,7 +133,7 @@ export function AdminShell() {
           ))}
         </nav>
         <main className="admin-content">
-          <Outlet />
+          <AnimatedOutlet />
         </main>
       </div>
     </div>

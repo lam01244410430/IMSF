@@ -10,6 +10,7 @@
  * the real receipts from GET /api/v2/receipts.
  */
 import { useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { Link } from 'react-router-dom'
 import { listReceipts, type Receipt } from '../../lib/api'
 import { useCurrentHousehold } from '../../lib/household'
@@ -106,13 +107,13 @@ export function UploadPage() {
 
       <section className="recent-receipts" aria-label="最近小票">
         <h2>最近小票</h2>
-        {householdLoading && <p>加载中…</p>}
+        {householdLoading && <LoadingSkeleton label="加载中…" />}
         {householdError && <p className="page-error">{householdError}</p>}
         {error && <p className="page-error">{error}</p>}
         {!householdLoading && !householdError && !loading && receipts.length === 0 && (
           <p className="page-empty">还没有小票</p>
         )}
-        {loading && <p>加载中…</p>}
+        {loading && <LoadingSkeleton label="加载中…" />}
         <ul className="receipt-list">
           {receipts.map((r) => (
             <li key={r.id} className="receipt-row">

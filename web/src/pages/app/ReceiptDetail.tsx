@@ -16,6 +16,7 @@
  * with raw_name. canonical_name can map a line to a master ingredient.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { Link, useParams } from 'react-router-dom'
 import {
   confirmReceipt,
@@ -225,7 +226,7 @@ export function ReceiptDetailPage() {
     return (
       <div className="page">
         <h1 className="page-title">小票</h1>
-        <p>加载中…</p>
+        <LoadingSkeleton label="加载中…" />
       </div>
     )
   }
@@ -405,6 +406,7 @@ export function ReceiptDetailPage() {
                 type="button"
                 className="btn btn-primary btn-lg"
                 disabled={confirming || !recon.withinThreshold}
+                aria-busy={confirming}
                 onClick={() => void handleConfirm()}
               >
                 {confirming ? '确认中…' : '确认入库记账'}

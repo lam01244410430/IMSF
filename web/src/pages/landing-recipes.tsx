@@ -4,13 +4,19 @@ import { Marquee } from '../components/magic-ui/Marquee'
 import { useLanguage } from '../lib/i18n'
 import { fetchRecipes, type RecipeListItem } from '../lib/recipes'
 import { landingCopy } from './landing-copy'
+import { recipeThumbnail } from './recipe-thumbnail'
 import './landing-recipes.css'
 
-type RecipeWithCover = RecipeListItem & { cover_image: string }
-
-function hasCover(item: RecipeListItem): item is RecipeWithCover {
-  return Boolean(item.title.trim() && item.id && item.cover_image && /^(https:\/\/|\/(?!\/))/.test(item.cover_image))
+function thumbnails(item: RecipeListItem) {
+  if (!item.title.trim() || !item.id || !item.cover_image) return null
+  const mobile = recipeThumbnail(item.cover_image, 256)
+  const desktop = recipeThumbnail(item.cover_image, 320)
+  if (!mobile || !desktop) return null
+  return { id: item.id, title: item.title, src: desktop, srcSet: desktop === mobile ? undefined : `${mobile} 256w, ${desktop} 320w` }
 }
+
+type RecipeWithCover = NonNullable<ReturnType<typeof thumbnails>>
+const sizes = '(max-width: 767px) 240px, 300px'
 
 export default function CommunityRecipes() {
   const { t, lang } = useLanguage()
@@ -18,19 +24,25 @@ export default function CommunityRecipes() {
   const [recipes, setRecipes] = useState<RecipeWithCover[]>([])
   useEffect(() => {
     let cancelled = false
-    fetchRecipes({ limit: 6 })
+    fetchRecipes({ limit: 10 })
       .then(async ({ items }) => {
-        const available = await Promise.all(items.filter(hasCover).map(async (item) => {
+        const available = await Promise.all(items.map(async (item) => {
+          const cover = thumbnails(item)
+          if (!cover) return null
           const image = new Image()
-          image.src = item.cover_image
+          if (cover.srcSet) {
+            image.sizes = sizes
+            image.srcset = cover.srcSet
+          }
+          image.src = cover.src
           try {
             await image.decode()
-            return item
+            return cover
           } catch {
             return null
           }
         }))
-        if (!cancelled) setRecipes(available.filter((item) => item !== null))
+        if (!cancelled) setRecipes(available.filter((item) => item !== null).slice(0, 6))
       })
       .catch(() => {})
     return () => { cancelled = true }
@@ -39,7 +51,7 @@ export default function CommunityRecipes() {
 
   const cardContent = (recipe: RecipeWithCover) => <>
     <img
-      src={recipe.cover_image} width={320} height={180} alt="" decoding="async"
+      src={recipe.src} srcSet={recipe.srcSet} sizes={recipe.srcSet ? sizes : undefined} width={320} height={180} alt="" decoding="async"
       onError={() => setRecipes((current) => current.filter(({ id }) => id !== recipe.id))}
     />
     <span dir="auto">{recipe.title}</span>

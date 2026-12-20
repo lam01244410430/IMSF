@@ -149,7 +149,9 @@ describe('TransactionsPage', () => {
     fireEvent.change(screen.getByLabelText('备注'), { target: { value: '午饭' } })
     fireEvent.click(screen.getByRole('button', { name: '记一笔' }))
 
+    expect(screen.getByRole('button', { name: '保存中…' }).getAttribute('aria-busy')).toBe('true')
     await waitFor(() => expect(postBodies).toHaveLength(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: '记一笔' }).getAttribute('aria-busy')).toBe('false'))
     expect(postBodies[0]).toEqual({
       household_id: HOUSEHOLD.id,
       type: 'expense',

@@ -1,25 +1,17 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AdminShell, RequireAdmin } from './components/AdminShell'
 import { AppShell } from './components/AppShell'
 import { PublicOnly, RequireAuth } from './components/guards'
-import { AdminAuditPage } from './pages/admin/Audit'
-import { AdminOverviewPage } from './pages/admin/Overview'
-import { AdminRecipesPage } from './pages/admin/Recipes'
-import { AdminSystemPage } from './pages/admin/System'
-import { AdminUserDetailPage } from './pages/admin/UserDetail'
-import { AdminUsersPage } from './pages/admin/Users'
+import { RouteMotion } from './components/RouteMotion'
 import { BlogPage } from './pages/Blog'
-import { BlogPostPage } from './pages/BlogPost'
 import { KnowledgePage } from './pages/Knowledge'
 import { LegalPage } from './pages/Legal'
 import { LoginPage } from './pages/Login'
 import { NotFoundPage } from './pages/NotFound'
 import { RegisterPage } from './pages/Register'
 import { FridgePage } from './pages/app/Fridge'
-import { MaintenancePage } from './pages/app/Maintenance'
 import { MinePage } from './pages/app/Mine'
-import { ReceiptDetailPage } from './pages/app/ReceiptDetail'
 import { ReceiptsPage } from './pages/app/Receipts'
 import { SpendingPage } from './pages/app/Spending'
 import { TransactionsPage } from './pages/app/Transactions'
@@ -33,6 +25,15 @@ const DashboardPage = lazy(() =>
 const LandingPage = lazy(() =>
   import('./pages/Landing').then(({ LandingPage }) => ({ default: LandingPage })),
 )
+const AdminAuditPage = lazy(() => import('./pages/admin/Audit').then(({ AdminAuditPage }) => ({ default: AdminAuditPage })))
+const AdminOverviewPage = lazy(() => import('./pages/admin/Overview').then(({ AdminOverviewPage }) => ({ default: AdminOverviewPage })))
+const AdminRecipesPage = lazy(() => import('./pages/admin/Recipes').then(({ AdminRecipesPage }) => ({ default: AdminRecipesPage })))
+const AdminSystemPage = lazy(() => import('./pages/admin/System').then(({ AdminSystemPage }) => ({ default: AdminSystemPage })))
+const AdminUserDetailPage = lazy(() => import('./pages/admin/UserDetail').then(({ AdminUserDetailPage }) => ({ default: AdminUserDetailPage })))
+const AdminUsersPage = lazy(() => import('./pages/admin/Users').then(({ AdminUsersPage }) => ({ default: AdminUsersPage })))
+const BlogPostPage = lazy(() => import('./pages/BlogPost').then(({ BlogPostPage }) => ({ default: BlogPostPage })))
+const MaintenancePage = lazy(() => import('./pages/app/Maintenance').then(({ MaintenancePage }) => ({ default: MaintenancePage })))
+const ReceiptDetailPage = lazy(() => import('./pages/app/ReceiptDetail').then(({ ReceiptDetailPage }) => ({ default: ReceiptDetailPage })))
 
 /**
  * Routes (reform plan §3.2):
@@ -77,8 +78,12 @@ const LandingPage = lazy(() =>
  * decides what to show.
  */
 export function AppRoutes() {
+  const location = useLocation()
+  const { pathname } = location
+  const shell = pathname !== '/app/recipes' && pathname.match(/^\/(app|admin)(?:\/|$)/)?.[1]
   return (
-    <Routes>
+    <RouteMotion routeKey={shell || pathname} immediate={pathname === '/' || !!shell}>
+    <Routes location={location}>
       <Route path="/" element={<Suspense fallback={null}><LandingPage /></Suspense>} />
       <Route
         path="/login"
@@ -97,6 +102,10 @@ export function AppRoutes() {
         }
       />
       <Route
+        path="/app"
+        element={<RequireAuth><Navigate to="/app/dashboard" replace /></RequireAuth>}
+      />
+      <Route
         path="/app/*"
         element={
           <RequireAuth>
@@ -104,7 +113,6 @@ export function AppRoutes() {
           </RequireAuth>
         }
       >
-        <Route index element={<Navigate to="/app/dashboard" replace />} />
         <Route
           path="dashboard"
           element={<Suspense fallback={null}><DashboardPage /></Suspense>}
@@ -113,9 +121,9 @@ export function AppRoutes() {
         <Route path="fridge" element={<FridgePage />} />
         <Route path="transactions" element={<TransactionsPage />} />
         <Route path="spending" element={<SpendingPage />} />
-        <Route path="maintenance" element={<MaintenancePage />} />
+        <Route path="maintenance" element={<Suspense fallback={null}><MaintenancePage /></Suspense>} />
         <Route path="receipts" element={<ReceiptsPage />} />
-        <Route path="receipts/:id" element={<ReceiptDetailPage />} />
+        <Route path="receipts/:id" element={<Suspense fallback={null}><ReceiptDetailPage /></Suspense>} />
         <Route path="mine" element={<MinePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
@@ -127,16 +135,16 @@ export function AppRoutes() {
           </RequireAdmin>
         }
       >
-        <Route index element={<AdminOverviewPage />} />
-        <Route path="users" element={<AdminUsersPage />} />
-        <Route path="users/:id" element={<AdminUserDetailPage />} />
-        <Route path="recipes" element={<AdminRecipesPage />} />
-        <Route path="system" element={<AdminSystemPage />} />
-        <Route path="audit" element={<AdminAuditPage />} />
+        <Route index element={<Suspense fallback={null}><AdminOverviewPage /></Suspense>} />
+        <Route path="users" element={<Suspense fallback={null}><AdminUsersPage /></Suspense>} />
+        <Route path="users/:id" element={<Suspense fallback={null}><AdminUserDetailPage /></Suspense>} />
+        <Route path="recipes" element={<Suspense fallback={null}><AdminRecipesPage /></Suspense>} />
+        <Route path="system" element={<Suspense fallback={null}><AdminSystemPage /></Suspense>} />
+        <Route path="audit" element={<Suspense fallback={null}><AdminAuditPage /></Suspense>} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       <Route path="/blog" element={<BlogPage />} />
-      <Route path="/blog/:id" element={<BlogPostPage />} />
+      <Route path="/blog/:id" element={<Suspense fallback={null}><BlogPostPage /></Suspense>} />
       {/* Plan §10 Q9: /recipes redirects to /blog. */}
       <Route path="/recipes" element={<Navigate to="/blog" replace />} />
       {/* Old Taro URL: /app/recipes redirects to /blog too.
@@ -149,6 +157,7 @@ export function AppRoutes() {
       <Route path="/contact" element={<LegalPage kind="contact" />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </RouteMotion>
   )
 }
 
