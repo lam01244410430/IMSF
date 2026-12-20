@@ -211,6 +211,7 @@ export default function Fridge() {
   })
 
   const items = query.data ?? []
+  const hasCachedData = query.data !== undefined
   const urgentCount = items.filter((item) => item.days_left !== null && item.days_left <= 3).length
   const groupedItems = GROUP_ORDER.map((tone) => ({
     tone,
@@ -256,7 +257,7 @@ export default function Fridge() {
           </View>
         ) : query.isLoading && showSkeleton ? (
           <Skeleton rows={5} />
-        ) : query.isError ? (
+        ) : query.isError && !hasCachedData ? (
           <View
             style={{
               backgroundColor: tokens.color.surface,
@@ -275,20 +276,12 @@ export default function Fridge() {
               重试
             </Button>
           </View>
-        ) : items.length === 0 ? (
-          <EmptyState
-            icon='image'
-            title='冰箱还是空的'
-            body='拍一张小票，确认后食材会自动入库。'
-            actionLabel='去上传小票'
-            onAction={() => void goUpload()}
-          />
         ) : (
           <>
-            {urgentCount > 0 ? (
+            {query.isError ? (
               <View
                 style={{
-                  backgroundColor: tokens.color.warningContainer,
+                  backgroundColor: tokens.color.errorContainer,
                   borderRadius: tokens.shape.card,
                   padding: 12,
                   display: 'flex',
@@ -297,29 +290,59 @@ export default function Fridge() {
                   gap: 8,
                 }}
               >
-                <Icon name='warning' size={20} color={tokens.color.warning} />
-                <Text style={{ fontSize: 14, color: tokens.color.warning }}>
-                  有 {urgentCount} 件食材即将或已经过期
+                <Icon name='error' size={20} color={tokens.color.error} />
+                <Text style={{ fontSize: 14, color: tokens.color.error }}>
+                  刷新失败，当前显示的是上次加载的数据
                 </Text>
               </View>
             ) : null}
-            {groupedItems.map((group) => (
-              <View key={group.tone} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <Text style={{ fontSize: 14, fontWeight: 600, color: tokens.color.onSurfaceVariant }}>
-                  {GROUP_LABELS[group.tone]}（{group.items.length}）
-                </Text>
-                {group.items.map((item) => (
-                  <FridgeRow
-                    key={item.id}
-                    item={item}
-                    disabled={!isOnline}
-                    busy={busyFor(item.id)}
-                    onConsume={(target) => consumeMutation.mutate(target.id)}
-                    onExtend={(target) => extendMutation.mutate(target.id)}
-                  />
+            {items.length === 0 ? (
+              <EmptyState
+                icon='image'
+                title='冰箱还是空的'
+                body='拍一张小票，确认后食材会自动入库。'
+                actionLabel='去上传小票'
+                onAction={() => void goUpload()}
+              />
+            ) : (
+              <>
+                {urgentCount > 0 ? (
+                  <View
+                    style={{
+                      backgroundColor: tokens.color.warningContainer,
+                      borderRadius: tokens.shape.card,
+                      padding: 12,
+                      display: 'flex',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <Icon name='warning' size={20} color={tokens.color.warning} />
+                    <Text style={{ fontSize: 14, color: tokens.color.warning }}>
+                      有 {urgentCount} 件食材即将或已经过期
+                    </Text>
+                  </View>
+                ) : null}
+                {groupedItems.map((group) => (
+                  <View key={group.tone} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <Text style={{ fontSize: 14, fontWeight: 600, color: tokens.color.onSurfaceVariant }}>
+                      {GROUP_LABELS[group.tone]}（{group.items.length}）
+                    </Text>
+                    {group.items.map((item) => (
+                      <FridgeRow
+                        key={item.id}
+                        item={item}
+                        disabled={!isOnline}
+                        busy={busyFor(item.id)}
+                        onConsume={(target) => consumeMutation.mutate(target.id)}
+                        onExtend={(target) => extendMutation.mutate(target.id)}
+                      />
+                    ))}
+                  </View>
                 ))}
-              </View>
-            ))}
+              </>
+            )}
           </>
         )}
       </View>

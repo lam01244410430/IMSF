@@ -156,7 +156,25 @@ describe('Fridge page', () => {
     expect(taroMock.switchTab).toHaveBeenCalledWith({ url: '/pages/upload/index' })
   })
 
-  it('API lỗi → panel lỗi có nút 重试', async () => {
+  it('refresh lỗi sau khi đã có dữ liệu → giữ inventory cached và hiện cảnh báo', async () => {
+    let pullDownRefresh: (() => Promise<void>) | undefined
+    taroMock.usePullDownRefresh.mockImplementation((cb: () => Promise<void>) => {
+      pullDownRefresh = cb
+    })
+    renderFridge()
+    expect(await screen.findByText('牛奶')).toBeTruthy()
+    taroMock.request.mockImplementation(async (opts: { url: string }) => {
+      if (opts.url.includes('/api/v2/fridge')) return { statusCode: 400, data: { detail: 'bad' } }
+      return { statusCode: 200, data: [] }
+    })
+    await pullDownRefresh?.()
+    expect(await screen.findByText('刷新失败，当前显示的是上次加载的数据')).toBeTruthy()
+    expect(screen.getByText('牛奶')).toBeTruthy()
+    expect(screen.getByText('gạo')).toBeTruthy()
+    expect(screen.queryByText('加载冰箱失败，请检查网络后重试')).toBeNull()
+  })
+
+  it('API lỗi ngay lần tải đầu → panel lỗi có nút 重试', async () => {
     taroMock.request.mockImplementation(async (opts: { url: string }) => {
       if (opts.url.includes('/api/v2/fridge')) return { statusCode: 400, data: { detail: 'bad' } }
       return { statusCode: 200, data: [] }
