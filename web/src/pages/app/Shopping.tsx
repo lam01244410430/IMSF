@@ -168,7 +168,9 @@ export function ShoppingPage() {
     | { amount: null; error: 'invalid' | 'scale' } {
     const trimmed = raw.trim()
     if (!trimmed) return { amount: null, error: null }
-    const normalized = trimmed
+    // Vietnamese decimal commas are accepted; the scale check below still
+    // rejects inputs such as "1,000" instead of misreading thousands.
+    const normalized = trimmed.replace(',', '.')
     if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalized)) {
       return { amount: null, error: 'invalid' }
     }

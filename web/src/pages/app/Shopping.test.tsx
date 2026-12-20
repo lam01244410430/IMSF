@@ -161,7 +161,7 @@ describe('ShoppingPage', () => {
     const created = item({
       id: 'item-2',
       raw_name: '牛奶',
-      amount: 2,
+      amount: 1.5,
       unit: 'L',
     })
     mockBase(fetchMock, [shoppingList()])
@@ -187,7 +187,7 @@ describe('ShoppingPage', () => {
       target: { value: '牛奶' },
     })
     fireEvent.change(fields.getByLabelText('数量'), {
-      target: { value: '2' },
+      target: { value: '1,5' },
     })
     fireEvent.change(fields.getByLabelText('单位'), {
       target: { value: 'L' },
@@ -202,7 +202,7 @@ describe('ShoppingPage', () => {
     )
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({
       raw_name: '牛奶',
-      amount: 2,
+      amount: 1.5,
       unit: 'L',
     })
   })
