@@ -176,6 +176,8 @@ const zh = {
   'err.network': '网络错误，请检查网络后重试',
   'err.server': '服务暂时不可用，请稍后再试',
   'header.logout': '退出',
+  'receipt.recognitionUnavailable': '小票自动识别暂不可用。',
+
   'blog.title': '菜谱',
   'blog.subtitle': '大家用快过期的食材做了什么菜',
   'blog.searchLabel': '按食材搜索',
@@ -597,6 +599,8 @@ const vi: Dict = {
   'err.network': 'Lỗi mạng, vui lòng kiểm tra mạng rồi thử lại',
   'err.server': 'Dịch vụ tạm thời không khả dụng, vui lòng thử lại sau',
   'header.logout': 'Đăng xuất',
+  'receipt.recognitionUnavailable': 'Tính năng tự động nhận diện hóa đơn tạm thời không khả dụng.',
+
   'blog.title': 'Công thức',
   'blog.subtitle': 'Xem mọi người nấu món gì từ nguyên liệu sắp hết hạn',
   'blog.searchLabel': 'Tìm theo nguyên liệu',
@@ -1011,6 +1015,8 @@ const en: Dict = {
   'err.network': 'Network error — please check your connection and try again',
   'err.server': 'Service temporarily unavailable — please try again later',
   'header.logout': 'Sign out',
+  'receipt.recognitionUnavailable': 'Automatic receipt recognition is temporarily unavailable.',
+
   'blog.title': 'Recipes',
   'blog.subtitle': 'See what others cooked from food about to expire',
   'blog.searchLabel': 'Search by ingredient',

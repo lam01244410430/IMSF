@@ -27,6 +27,7 @@ import {
 } from '../../lib/api'
 import { formatMoney, lineTotal, reconciliationDiff, resolveCurrency, round2, unitPriceFromLine } from '../../lib/format'
 import { StatusChip, type ChipTone } from '../../components/StatusChip'
+import { useLanguage } from '../../lib/i18n'
 
 function receiptTone(status: ReceiptDetail['status']): ChipTone {
   switch (status) {
@@ -92,6 +93,7 @@ function draftPrice(d: LineDraft): number {
 }
 
 export function ReceiptDetailPage() {
+  const { t } = useLanguage()
   const { id } = useParams<{ id: string }>()
   const [detail, setDetail] = useState<ReceiptDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -269,10 +271,7 @@ export function ReceiptDetailPage() {
 
       {stuck && (
         <div className="notice notice-neutral" role="status">
-          <strong>这张小票目前没有在识别中。</strong>
-          小票自动识别功能暂未开启（GPU 服务器已关闭），因此它会一直停留
-          在「{RECEIPT_STATUS_LABELS[detail.status]}」状态，直到识别服务恢复。
-          这里不显示虚假的识别进度。
+          {t['receipt.recognitionUnavailable']}
         </div>
       )}
 
