@@ -31,6 +31,12 @@ const NAV_GROUP_2: NavItemDef[] = [
   { to: '/app/spending', label: '消费统计', icon: 'list' },
 ]
 
+// Desktop sidebar only: the mobile bottom bar intentionally stays at
+// four destinations because the centre FAB overlays its middle.
+const NAV_GROUP_3: NavItemDef[] = [
+  { to: '/app/shopping', label: '购物清单', icon: 'cart' },
+]
+
 function SidebarNavGroup({
   items,
   label,
@@ -98,6 +104,7 @@ export function AppShell() {
         </div>
         <SidebarNavGroup items={NAV_GROUP_1} label="应用导航" />
         <SidebarNavGroup items={NAV_GROUP_2} label="记账导航" />
+        <SidebarNavGroup items={NAV_GROUP_3} label="生活导航" />
         <button
           type="button"
           className="app-sidebar-photo"

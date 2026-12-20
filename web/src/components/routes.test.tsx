@@ -89,6 +89,11 @@ describe('/app redirect', () => {
     expect(screen.getByRole('heading', { name: '登录' })).toBeDefined()
   })
 
+  it('unauthenticated /app/shopping → /login', () => {
+    renderAt('/app/shopping')
+    expect(screen.getByRole('heading', { name: '登录' })).toBeDefined()
+  })
+
   it('unauthenticated /knowledge → /login (endpoint needs auth)', () => {
     renderAt('/knowledge?q=%E9%B8%A1%E8%9B%8B')
     expect(screen.getByRole('heading', { name: '登录' })).toBeDefined()

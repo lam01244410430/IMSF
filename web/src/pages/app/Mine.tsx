@@ -137,6 +137,9 @@ export function MinePage() {
             <Link to="/app/receipts">小票列表</Link>
           </li>
           <li>
+            <Link to="/app/shopping">购物清单</Link>
+          </li>
+          <li>
             <Link to="/app/maintenance">设备保养</Link>
           </li>
           <li>

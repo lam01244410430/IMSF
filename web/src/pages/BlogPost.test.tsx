@@ -2,7 +2,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
-import { logout, resetAuthState } from '../lib/auth'
+import {
+  logout,
+  resetAuthState,
+  setStoredHouseholdId,
+  setTokens,
+} from '../lib/auth'
 
 const DETAIL = {
   id: 'recipe-1',
@@ -133,6 +138,30 @@ describe('blog article', () => {
     fireEvent.click(screen.getByRole('button', { name: /点赞/ }))
     // Redirected to the login page (with ?next= back to the article).
     expect(await screen.findByRole('heading', { name: '登录' })).toBeDefined()
+  })
+
+  it('successful shopping-list generation links to /app/shopping', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId('11111111-1111-1111-1111-111111111111')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        if (
+          url === '/api/v2/shopping-lists/from-recipe' &&
+          init?.method === 'POST'
+        ) {
+          return Promise.resolve(jsonResponse({ id: 'list-1' }, 201))
+        }
+        return Promise.resolve(jsonResponse(DETAIL))
+      }),
+    )
+    renderAt('/blog/recipe-1')
+    await screen.findByRole('heading', { name: '番茄炒蛋' })
+    fireEvent.click(
+      screen.getByRole('button', { name: '用这道菜生成购物清单' }),
+    )
+    const link = await screen.findByRole('link', { name: '查看购物清单' })
+    expect(link.getAttribute('href')).toBe('/app/shopping')
   })
 
   it('shopping-list button is hidden when logged out', async () => {

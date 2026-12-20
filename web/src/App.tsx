@@ -31,6 +31,7 @@ const BlogPostPage = lazy(() => import('./pages/BlogPost').then(({ BlogPostPage 
 const MaintenancePage = lazy(() => import('./pages/app/Maintenance').then(({ MaintenancePage }) => ({ default: MaintenancePage })))
 const ReceiptDetailPage = lazy(() => import('./pages/app/ReceiptDetail').then(({ ReceiptDetailPage }) => ({ default: ReceiptDetailPage })))
 const ReceiptsPage = lazy(() => import('./pages/app/Receipts').then(({ ReceiptsPage }) => ({ default: ReceiptsPage })))
+const ShoppingPage = lazy(() => import('./pages/app/Shopping').then(({ ShoppingPage }) => ({ default: ShoppingPage })))
 const SpendingPage = lazy(() => import('./pages/app/Spending').then(({ SpendingPage }) => ({ default: SpendingPage })))
 const TransactionsPage = lazy(() => import('./pages/app/Transactions').then(({ TransactionsPage }) => ({ default: TransactionsPage })))
 const UploadPage = lazy(() => import('./pages/app/Upload').then(({ UploadPage }) => ({ default: UploadPage })))
@@ -64,7 +65,7 @@ const UploadPage = lazy(() => import('./pages/app/Upload').then(({ UploadPage })
  * /app/receipts and /app/receipts/:id are NOT in the sidebar; they are
  * reached from the upload page and from receipt rows.
  * /app/maintenance is NOT in the sidebar; it is linked from 我的.
- * Shopping lists are NOT built in this wave (no route in §3.2).
+ * /app/shopping is in the desktop sidebar and linked from recipe pages.
  *
  * /admin/* (Dashboard Phase C, plan §4 + contract §5): the admin
  * dashboard — own shell (AdminShell), NOT the user AppShell, with a
@@ -121,6 +122,7 @@ export function AppRoutes() {
         <Route path="fridge" element={<FridgePage />} />
         <Route path="transactions" element={<Suspense fallback={null}><TransactionsPage /></Suspense>} />
         <Route path="spending" element={<Suspense fallback={null}><SpendingPage /></Suspense>} />
+        <Route path="shopping" element={<Suspense fallback={null}><ShoppingPage /></Suspense>} />
         <Route path="maintenance" element={<Suspense fallback={null}><MaintenancePage /></Suspense>} />
         <Route path="receipts" element={<Suspense fallback={null}><ReceiptsPage /></Suspense>} />
         <Route path="receipts/:id" element={<Suspense fallback={null}><ReceiptDetailPage /></Suspense>} />
