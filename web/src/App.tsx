@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AdminShell, RequireAdmin } from './components/AdminShell'
 import { AppShell } from './components/AppShell'
@@ -16,7 +17,6 @@ import { LegalPage } from './pages/Legal'
 import { LoginPage } from './pages/Login'
 import { NotFoundPage } from './pages/NotFound'
 import { RegisterPage } from './pages/Register'
-import { DashboardPage } from './pages/app/Dashboard'
 import { FridgePage } from './pages/app/Fridge'
 import { MaintenancePage } from './pages/app/Maintenance'
 import { MinePage } from './pages/app/Mine'
@@ -27,6 +27,10 @@ import { TransactionsPage } from './pages/app/Transactions'
 import { UploadPage } from './pages/app/Upload'
 import { LanguageProvider } from './lib/LanguageProvider'
 import { ThemeProvider } from './lib/ThemeProvider'
+
+const DashboardPage = lazy(() =>
+  import('./pages/app/Dashboard').then(({ DashboardPage }) => ({ default: DashboardPage })),
+)
 
 /**
  * Routes (reform plan §3.2):
@@ -99,7 +103,10 @@ export function AppRoutes() {
         }
       >
         <Route index element={<Navigate to="/app/dashboard" replace />} />
-        <Route path="dashboard" element={<DashboardPage />} />
+        <Route
+          path="dashboard"
+          element={<Suspense fallback={null}><DashboardPage /></Suspense>}
+        />
         <Route path="upload" element={<UploadPage />} />
         <Route path="fridge" element={<FridgePage />} />
         <Route path="transactions" element={<TransactionsPage />} />

@@ -1,18 +1,3 @@
-/**
- * Landing page (reform plan §4) — Header → Hero → Trust block →
- * Features → How-it-works → Video demo (slot) → Reviews (honest
- * placeholder) → FAQ → final CTA → Footer.
- *
- * Honesty rules enforced here, per the plan:
- * - No fake screenshots: feature visuals are grey mock frames
- *   labelled as mocks until real screenshots exist. The hero is a
- *   solid dark band (Dashboard Phase A) — no visual, no mock.
- * - No fake reviews: exactly 3 empty slots with the honest text.
- * - No fake video: a 16:9 placeholder, no fake play button.
- * - No fabricated legal text or contact address: legal links go to
- *   placeholder pages that say so.
- * - No fake numbers, no company name, no copyright year.
- */
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import logoUrl from '../assets/logo.svg'
@@ -22,6 +7,8 @@ import { useLanguage, type Dict } from '../lib/i18n'
 import { useTheme } from '../lib/theme'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { ThemeToggle } from '../components/ThemeToggle'
+import { BentoCard, BentoGrid } from '../components/magic-ui/BentoGrid'
+import { PageMotion } from '../components/PageMotion'
 
 function CheckIcon() {
   return (
@@ -308,41 +295,42 @@ export function LandingPage() {
         {t['skip.link']}
       </a>
       <LandingHeader />
-      <main id="main">
+      <PageMotion as="main" id="main">
         <section className="landing-hero-band" aria-labelledby="hero-title">
           <div className="landing-hero-inner">
-            <h1 id="hero-title">{t['hero.title']}</h1>
-            <p className="hero-subtitle">{t['hero.subtitle']}</p>
-            <ul className="hero-values">
-              <li>
-                <CheckIcon />
-                <span>{t['hero.vp1']}</span>
-              </li>
-              <li>
-                <CheckIcon />
-                <span>{t['hero.vp2']}</span>
-              </li>
-              <li>
-                <CheckIcon />
-                <span>{t['hero.vp3']}</span>
-              </li>
-            </ul>
-            <div className="hero-cta">
-              <Link to="/register" className="cta-primary">
-                {t['hero.ctaPrimary']}
-              </Link>
-              <a href="#how-it-works" className="cta-secondary">
-                {t['hero.ctaSecondary']}
-              </a>
+            <div className="hero-copy">
+              <h1 id="hero-title">{t['hero.title']}</h1>
+              <p className="hero-subtitle">{t['hero.subtitle']}</p>
+              <ul className="hero-values">
+                <li>
+                  <CheckIcon />
+                  <span>{t['hero.vp1']}</span>
+                </li>
+                <li>
+                  <CheckIcon />
+                  <span>{t['hero.vp2']}</span>
+                </li>
+                <li>
+                  <CheckIcon />
+                  <span>{t['hero.vp3']}</span>
+                </li>
+              </ul>
+              <div className="hero-cta">
+                <Link to="/register" className="cta-primary">
+                  {t['hero.ctaPrimary']}
+                </Link>
+                <a href="#how-it-works" className="cta-secondary">
+                  {t['hero.ctaSecondary']}
+                </a>
+              </div>
             </div>
             <figure className="hero-shot">
               <img
                 src="/dashboard-hero.png"
                 alt={t['hero.shotAlt']}
-                width={1280}
-                height={860}
+                width={1440}
+                height={1024}
               />
-              <figcaption>{t['hero.shotCaption']}</figcaption>
             </figure>
           </div>
         </section>
@@ -369,31 +357,22 @@ export function LandingPage() {
           className="landing-features"
           aria-label={t['nav.features']}
         >
-          {FEATURES.map((feature, index) => (
-            <div
-              key={feature.title}
-              className={`feature-block${index % 2 === 1 ? ' reverse' : ''}`}
-            >
-              <div className="feature-text">
-                <h2>{t[feature.title]}</h2>
-                <p>{t[feature.desc]}</p>
+          <BentoGrid>
+            {FEATURES.map((feature, index) => (
+              <BentoCard
+                key={feature.title}
+                name={t[feature.title]}
+                description={t[feature.desc]}
+                number={String(index + 1).padStart(2, '0')}
+              >
                 <FeatureLink
                   feature={feature}
                   authed={authed}
                   label={t[feature.link]}
                 />
-              </div>
-              <div
-                className="feature-visual"
-                role="img"
-                aria-label={`${t[feature.title]} — ${t['features.mockLabel']}`}
-              >
-                <div className="mock-frame">
-                  <span>{t['features.mockLabel']}</span>
-                </div>
-              </div>
-            </div>
-          ))}
+              </BentoCard>
+            ))}
+          </BentoGrid>
         </section>
 
         <section
@@ -428,23 +407,6 @@ export function LandingPage() {
           <Link to="/register" className="feature-link">
             {`${t['how.cta']} →`}
           </Link>
-        </section>
-
-        <section className="landing-video" aria-label={t['video.text']}>
-          <div className="video-slot">
-            <span>{t['video.text']}</span>
-          </div>
-        </section>
-
-        <section className="landing-reviews" aria-labelledby="reviews-title">
-          <h2 id="reviews-title">{t['reviews.title']}</h2>
-          <div className="review-slots">
-            {[0, 1, 2].map((slot) => (
-              <div key={slot} className="review-slot">
-                <p>{t['reviews.empty']}</p>
-              </div>
-            ))}
-          </div>
         </section>
 
         <section
@@ -491,7 +453,7 @@ export function LandingPage() {
             {t['cta.button']}
           </Link>
         </section>
-      </main>
+      </PageMotion>
 
       <footer className="landing-footer">
         <div className="footer-cols">

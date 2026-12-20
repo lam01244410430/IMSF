@@ -1,6 +1,6 @@
 /**
  * Landing page tests (reform plan §4): sections render, FAQ accordion
- * behaviour + aria, honest empty review slots, language switching.
+ * behaviour + aria, omitted placeholders, language switching.
  *
  * NOTE: this project has no jest-dom matchers, so assertions use plain
  * vitest (`getAttribute`, `textContent`, `disabled`) instead of
@@ -105,7 +105,7 @@ describe('hero + trust', () => {
     }
   })
 
-  it('renders the hero as a solid dark band with no mock phone frame', () => {
+  it('uses the real dashboard image in the hero without a mock phone frame', () => {
     renderLanding()
     const band = document.querySelector('.landing-hero-band') as HTMLElement
     expect(band).toBeTruthy()
@@ -122,7 +122,9 @@ describe('hero + trust', () => {
         'IMSF 帮一家人管好冰箱、记好每一笔支出，快过期的食材还会推荐菜谱。',
       ),
     ).toBeTruthy()
-    expect(screen.queryByRole('img', { name: /截图|照片/ })).toBeNull()
+    expect(
+      within(band).getByRole('img', { name: /仪表盘实拍/ }).getAttribute('src'),
+    ).toBe('/dashboard-hero.png')
   })
 
   it('renders the three trust columns', () => {
@@ -134,7 +136,7 @@ describe('hero + trust', () => {
 })
 
 describe('features + how-it-works', () => {
-  it('renders all five feature blocks with honest mock slots', () => {
+  it('renders all five feature cards without mock previews', () => {
     renderLanding()
     for (const title of [
       '智能识别小票',
@@ -145,8 +147,8 @@ describe('features + how-it-works', () => {
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeTruthy()
     }
-    // 5 feature mocks only — the hero mock is gone (solid band now).
-    expect(screen.getAllByText('界面预览（示意）')).toHaveLength(5)
+    expect(screen.getAllByRole('article')).toHaveLength(5)
+    expect(screen.queryByText('界面预览（示意）')).toBeNull()
     expect(
       hrefOf(screen.getByRole('link', { name: '去看看菜谱 →' })),
     ).toBe('/blog')
@@ -160,22 +162,22 @@ describe('features + how-it-works', () => {
     expect(screen.getByText('快过期，做道菜')).toBeTruthy()
   })
 
-  it('shows the video demo slot with no fake play button', () => {
+  it('omits the video section until a video is available', () => {
     renderLanding()
-    expect(screen.getByText('演示视频即将上线')).toBeTruthy()
+    expect(screen.queryByText('演示视频即将上线')).toBeNull()
     expect(screen.queryByRole('button', { name: /播放|play/i })).toBeNull()
   })
 })
 
 describe('reviews', () => {
-  it('has exactly three empty slots with the honest text — no fake names, quotes or stars', () => {
+  it('omits the reviews section when there are no real reviews', () => {
     renderLanding()
-    expect(screen.getByText('大家怎么说')).toBeTruthy()
+    expect(screen.queryByText('大家怎么说')).toBeNull()
     expect(
-      screen.getAllByText(
+      screen.queryByText(
         '虚位以待 — 第一批家庭的使用反馈会出现在这里。',
       ),
-    ).toHaveLength(3)
+    ).toBeNull()
     expect(screen.queryByText(/★|☆/)).toBeNull()
   })
 })
@@ -223,12 +225,12 @@ describe('language switching', () => {
         name: 'Snap one receipt — your fridge and ledger are done.',
       }),
     ).toBeTruthy()
-    expect(screen.getByText('What families say')).toBeTruthy()
+    expect(screen.queryByText('What families say')).toBeNull()
     expect(
-      screen.getAllByText(
+      screen.queryByText(
         'Awaiting real feedback — the first families’ reviews will appear here.',
       ),
-    ).toHaveLength(3)
+    ).toBeNull()
     expect(window.localStorage.getItem('imsf.lang')).toBe('en')
   })
 
@@ -242,6 +244,6 @@ describe('language switching', () => {
         'Chụp một tờ hoá đơn, tủ lạnh và sổ chi tiêu đều đã ghi xong.',
       ),
     ).toBeTruthy()
-    expect(screen.getByText('Mọi người nói gì')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Tủ lạnh thông minh' })).toBeTruthy()
   })
 })

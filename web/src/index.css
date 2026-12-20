@@ -1649,29 +1649,38 @@ select:focus-visible {
 .landing-features {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: clamp(32px, 5vw, 64px) 24px;
   box-sizing: border-box;
 }
 
-.feature-block {
+.landing-bento {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 48px;
-  padding: 64px 0;
-  border-top: 1px solid var(--im-border);
-  align-items: center;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 16px;
 }
 
-.feature-block:first-child {
-  border-top: none;
+.landing-bento-card {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: clamp(20px, 3vw, 32px);
+  border: 1px solid var(--im-border);
+  border-radius: 4px;
+  background: var(--im-surface-2);
 }
 
-.feature-block.reverse .feature-text {
-  order: 2;
+.landing-bento-card:nth-child(-n + 2) {
+  grid-column: span 3;
 }
 
-.feature-block.reverse .feature-visual {
-  order: 1;
+.landing-bento-number {
+  color: var(--im-accent-text);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .feature-text h2 {
@@ -1685,7 +1694,7 @@ select:focus-visible {
 .feature-text p {
   font-size: 16px;
   color: var(--im-muted);
-  margin: 0 0 16px;
+  margin: 0;
 }
 
 .feature-link {
@@ -1699,20 +1708,6 @@ select:focus-visible {
   color: var(--im-focus);
 }
 
-.mock-frame {
-  aspect-ratio: 16 / 10;
-  background: var(--im-surface-2);
-  border: 1px solid var(--im-border);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  box-sizing: border-box;
-  text-align: center;
-  color: var(--im-muted);
-  font-size: 14px;
-}
-
 /* How-it-works */
 
 .landing-how {
@@ -1724,7 +1719,6 @@ select:focus-visible {
 }
 
 .landing-how h2,
-.landing-reviews h2,
 .landing-faq h2,
 .landing-cta h2 {
   font-size: 24px;
@@ -1765,58 +1759,6 @@ select:focus-visible {
 }
 
 .how-step p {
-  font-size: 14px;
-  color: var(--im-muted);
-  margin: 0;
-}
-
-/* Video demo slot */
-
-.landing-video {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 24px 64px;
-  box-sizing: border-box;
-}
-
-.video-slot {
-  aspect-ratio: 16 / 9;
-  background: var(--im-surface-2);
-  border: 1px solid var(--im-border);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--im-muted);
-  font-size: 16px;
-}
-
-/* Reviews — honest empty slots, no fake quotes */
-
-.landing-reviews {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 64px 24px;
-  border-top: 1px solid var(--im-border);
-  box-sizing: border-box;
-}
-
-.review-slots {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
-}
-
-.review-slot {
-  border: 1px solid var(--im-border);
-  background: var(--im-surface);
-  padding: 32px 24px;
-  min-height: 120px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-}
-
-.review-slot p {
   font-size: 14px;
   color: var(--im-muted);
   margin: 0;
@@ -2550,32 +2492,6 @@ select:focus-visible {
   flex-shrink: 0;
 }
 
-/* Responsive: tablet 768–1023 uses the mobile layout (plan §5.4). */
-
-@media (max-width: 1023px) {
-  .landing-hero-inner {
-    padding: 48px 16px;
-  }
-
-  .landing-hero-band h1 {
-    font-size: 28px;
-  }
-
-  .feature-block {
-    grid-template-columns: 1fr;
-    gap: 24px;
-    padding: 48px 0;
-  }
-
-  .feature-block.reverse .feature-text {
-    order: 1;
-  }
-
-  .feature-block.reverse .feature-visual {
-    order: 2;
-  }
-}
-
 @media (max-width: 767px) {
   .landing-header {
     padding: 0 16px;
@@ -2625,8 +2541,13 @@ select:focus-visible {
     border-top: none;
   }
 
-  .review-slots {
+  .landing-bento {
     grid-template-columns: 1fr;
+  }
+
+  .landing-bento-card,
+  .landing-bento-card:nth-child(-n + 2) {
+    grid-column: auto;
   }
 
   .footer-cols {
@@ -2635,14 +2556,12 @@ select:focus-visible {
 
   .landing-trust,
   .landing-how,
-  .landing-reviews,
   .landing-faq {
     padding-left: 16px;
     padding-right: 16px;
   }
 
   .landing-features,
-  .landing-video,
   .landing-cta {
     padding-left: 16px;
     padding-right: 16px;
@@ -3574,24 +3493,24 @@ select:focus-visible {
   }
 }
 
-/* Hero band — solid dark band, no gradient, single-column text
- * (Phase A; the real dashboard screenshot is a Phase B step). The
- * band is dark in both themes, so its text tokens (--im-hero-*)
- * do not change with the theme. */
 .landing-hero-band {
   background: var(--im-hero-bg);
   color: var(--im-hero-text);
 }
 
 .landing-hero-inner {
-  max-width: 1200px;
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 56px);
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 64px 24px;
+  padding: clamp(36px, 5vw, 80px) 24px;
   box-sizing: border-box;
 }
 
 .landing-hero-band h1 {
-  font-size: 32px;
+  font-size: clamp(28px, 3.65vw, 56px);
   font-weight: 700;
   line-height: 1.25;
   color: var(--im-hero-text);
@@ -3618,14 +3537,6 @@ select:focus-visible {
   color: var(--im-hero-text);
 }
 
-/* Hero screenshot (Dashboard Phase B, D8): the real dashboard shot
- * inside the dark band — the light shot on the dark band reads as the
- * product at first glance. Hairline frame, 4px radius, no shadow.
- * Above the fold, so no lazy-loading; width/height stop layout shift. */
-.hero-shot {
-  margin: 48px 0 0;
-}
-
 .hero-shot img {
   display: block;
   width: 100%;
@@ -3635,12 +3546,11 @@ select:focus-visible {
   box-sizing: border-box;
 }
 
-.hero-shot figcaption {
-  margin-top: 12px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--im-hero-muted);
-  text-align: center;
+@media (max-width: 900px) {
+  .landing-hero-inner {
+    grid-template-columns: 1fr;
+    padding-inline: 16px;
+  }
 }
 
 /* 我的 — appearance segmented control (D2). */
@@ -3798,6 +3708,43 @@ select:focus-visible {
   color: var(--im-text);
   margin: 0;
   font-variant-numeric: tabular-nums;
+}
+
+.dash-skeleton {
+  display: grid;
+  gap: 12px;
+  padding-block: 6px;
+}
+
+.dash-skeleton .skeleton {
+  height: 14px;
+  border-radius: 4px;
+  will-change: auto;
+}
+
+.dash-skeleton .skeleton:first-child { width: 46%; }
+.dash-skeleton .skeleton:last-child { width: 72%; }
+
+.dash-skeleton[data-active="false"] .skeleton {
+  animation-play-state: paused;
+}
+
+.dashboard-page .btn[disabled] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-page .cta-primary,
+  .dashboard-page .dash-quick-btn,
+  .dashboard-page .btn {
+    transition: scale 120ms ease-out, background-color 150ms ease-out;
+  }
+
+  .landing-page .cta-primary:active,
+  .dashboard-page .dash-quick-btn:active,
+  .dashboard-page .btn:not(:disabled):active {
+    scale: 0.97;
+  }
 }
 
 /* Expiring-soon rows (Lazy Tracking 1-tap). */
