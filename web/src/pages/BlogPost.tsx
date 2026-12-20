@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PublicHeader } from '../components/PublicHeader'
+import { SkeletonRegion } from '../components/LoadingSkeleton'
 import { RecipeSource } from '../components/RecipeSource'
 import { ApiError, isLoggedIn } from '../lib/auth'
 import { fill, useLanguage } from '../lib/i18n'
@@ -237,11 +238,11 @@ export function BlogPostPage() {
             </Link>
           </div>
         ) : loading ? (
-          <div className="blog-article-skeleton" aria-label={t['blog.loading']}>
+          <SkeletonRegion className="blog-article-skeleton" label={t['blog.loading']}>
             <div className="blog-skeleton-cover" />
             <div className="blog-skeleton-line blog-skeleton-title" />
             <div className="blog-skeleton-line blog-skeleton-meta" />
-          </div>
+          </SkeletonRegion>
         ) : error || recipe === null ? (
           <div className="blog-error" role="alert">
             <p>{t['blog.loadError']}</p>
@@ -392,6 +393,7 @@ export function BlogPostPage() {
                   type="button"
                   className="btn btn-primary"
                   disabled={listBusy}
+                  aria-busy={listBusy}
                   onClick={generateShoppingList}
                 >
                   {t['blogpost.shoppingList']}

@@ -1,9 +1,10 @@
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { getStoredHouseholdName } from '../lib/auth'
 import { Icon, type IconName } from './Icon'
 import { AccountMenu } from './AccountMenu'
 import { NotificationsBell } from './NotificationsBell'
 import { ThemeToggle } from './ThemeToggle'
+import { AnimatedOutlet } from './RouteMotion'
 import logoMarkUrl from '../assets/logo-mark.svg'
 
 interface NavItemDef {
@@ -127,7 +128,7 @@ export function AppShell() {
           <AccountMenu />
         </header>
         <main className="app-content">
-          <Outlet />
+          <AnimatedOutlet />
         </main>
       </div>
 

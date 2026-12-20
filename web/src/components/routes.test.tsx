@@ -73,8 +73,10 @@ describe('/app redirect', () => {
     expect(await screen.findByRole('heading', { name: '仪表盘' })).toBeDefined()
     // The heading renders before the fetch resolves — wait for the data.
     await waitFor(() =>
-      expect(screen.getByText(/本月暂无支出/)).toBeDefined(),
+      expect(screen.queryAllByRole('status')).toHaveLength(0),
     )
+    expect(screen.getByRole('region', { name: '快捷操作' })).toBeDefined()
+    expect(screen.queryByRole('region', { name: '本月支出' })).toBeNull()
   })
 
   it('unauthenticated /app/maintenance → /login', () => {

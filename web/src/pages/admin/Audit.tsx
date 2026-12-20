@@ -6,7 +6,9 @@
  * admin audit events: actor, action, target, time, outcome, reason.
  * No edit/delete — the audit trail is append-only in the UI.
  */
+import { useAnimatedList } from '../../lib/use-animated-list'
 import { useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import {
   listAdminAuditEvents,
   type AdminAuditEvent,
@@ -19,6 +21,7 @@ import { AdminLoadError, AdminPager } from './common'
 const PAGE_SIZE = 20
 
 export function AdminAuditPage() {
+  const animateRows = useAnimatedList<HTMLTableSectionElement>()
   const { t, lang } = useLanguage()
   const [action, setAction] = useState('')
   const [appliedAction, setAppliedAction] = useState('')
@@ -141,8 +144,8 @@ export function AdminAuditPage() {
       </form>
       {error ? (
         <AdminLoadError onRetry={() => setAttempt((n) => n + 1)} />
-      ) : loading ? (
-        <p className="page-note">{t['admin.loading']}</p>
+      ) : loading && !items.length ? (
+        <LoadingSkeleton label={t['admin.loading']} />
       ) : items.length === 0 ? (
         <p className="page-empty">{t['admin.auditEmpty']}</p>
       ) : (
@@ -159,7 +162,7 @@ export function AdminAuditPage() {
                   <th>{t['admin.auditReason']}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody ref={animateRows}>
                 {items.map((ev) => (
                   <tr key={ev.id}>
                     <td title={ev.actor_user_id}>{ev.actor_user_id.slice(0, 8)}</td>

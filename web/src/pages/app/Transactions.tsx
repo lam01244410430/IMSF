@@ -14,7 +14,10 @@
  * on them, so the UI offers no buttons). Amounts render with
  * formatAmount — redundant trailing zeros stripped.
  */
+import { useAnimatedList } from '../../lib/use-animated-list'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
+import { OverlayMotion, OverlayPresence } from '../../components/OverlayMotion'
 import {
   CATEGORY_LABELS,
   createTransaction,
@@ -85,6 +88,7 @@ export function buildCreatePayload(
 }
 
 export function TransactionsPage() {
+  const animateRows = useAnimatedList<HTMLTableSectionElement>()
   const { household, defaultCurrency, timezone, loading: householdLoading, error: householdError } =
     useCurrentHousehold()
   const [rows, setRows] = useState<Transaction[]>([])
@@ -95,6 +99,7 @@ export function TransactionsPage() {
   const [editing, setEditing] = useState<Transaction | null>(null)
   const [editForm, setEditForm] = useState<FormState | null>(null)
   const [editError, setEditError] = useState<string | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Transaction | null>(null)
 
@@ -193,7 +198,7 @@ export function TransactionsPage() {
 
   const submitEdit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!editing || !editForm) return
+    if (!editing || !editForm || savingEdit) return
     const amountError = validateAmountText(editForm.amount)
     if (amountError) {
       setEditError(amountError)
@@ -204,6 +209,7 @@ export function TransactionsPage() {
       return
     }
     setEditError(null)
+    setSavingEdit(true)
     try {
       await patchTransaction(editing.id, {
         amount: Number(normalizeAmountInput(editForm.amount)),
@@ -216,6 +222,8 @@ export function TransactionsPage() {
       load()
     } catch (err) {
       setEditError(err instanceof Error ? err.message : '保存失败')
+    } finally {
+      setSavingEdit(false)
     }
   }
 
@@ -309,7 +317,7 @@ export function TransactionsPage() {
                 {formError}
               </p>
             )}
-            <button type="submit" className="btn btn-primary btn-lg" disabled={submitting || !household}>
+            <button type="submit" className="btn btn-primary btn-lg" disabled={submitting || !household} aria-busy={submitting}>
               {submitting ? '保存中…' : '记一笔'}
             </button>
           </form>
@@ -321,7 +329,7 @@ export function TransactionsPage() {
               {error}
             </p>
           )}
-          {loading && <p>加载中…</p>}
+          {(loading || householdLoading) && rows.length === 0 && <LoadingSkeleton label="加载中…" />}
           {!loading && rows.length === 0 && !householdLoading && (
             <p className="page-empty">还没有记账</p>
           )}
@@ -338,7 +346,7 @@ export function TransactionsPage() {
                   <th>操作</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody ref={animateRows}>
                 {rows.map((tx) => {
                   const manual = isManualTransaction(tx)
                   return (
@@ -391,8 +399,8 @@ export function TransactionsPage() {
         </section>
       </div>
 
-      {editing && editForm && (
-        <div
+      <OverlayPresence>{editing && editForm && (
+        <OverlayMotion kind="backdrop"
           className="dialog-backdrop"
           role="presentation"
           onClick={(event) => {
@@ -402,7 +410,7 @@ export function TransactionsPage() {
             }
           }}
         >
-          <div className="dialog" role="dialog" aria-modal="true" aria-label="编辑记账">
+          <OverlayMotion className="dialog" role="dialog" aria-modal="true" aria-label="编辑记账">
             <h2>编辑记账</h2>
             <form onSubmit={(e) => void submitEdit(e)}>
               <label className="form-field">
@@ -465,17 +473,17 @@ export function TransactionsPage() {
                 >
                   取消
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  保存
+                <button type="submit" className="btn btn-primary" disabled={savingEdit} aria-busy={savingEdit}>
+                  {savingEdit ? '保存中…' : '保存'}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </OverlayMotion>
+        </OverlayMotion>
+      )}</OverlayPresence>
 
-      {pendingDelete && (
-        <div
+      <OverlayPresence>{pendingDelete && (
+        <OverlayMotion kind="backdrop"
           className="dialog-backdrop"
           role="presentation"
           onClick={(event) => {
@@ -484,7 +492,7 @@ export function TransactionsPage() {
             }
           }}
         >
-          <div className="dialog" role="dialog" aria-modal="true" aria-label="确认删除">
+          <OverlayMotion className="dialog" role="dialog" aria-modal="true" aria-label="确认删除">
             <h2>确认删除？</h2>
             <p>
               将删除这笔记账（
@@ -499,14 +507,15 @@ export function TransactionsPage() {
                 type="button"
                 className="btn btn-error"
                 disabled={deletingId === pendingDelete.id}
+                aria-busy={deletingId === pendingDelete.id}
                 onClick={() => void confirmDelete(pendingDelete)}
               >
                 确认删除
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </OverlayMotion>
+        </OverlayMotion>
+      )}</OverlayPresence>
     </div>
   )
 }

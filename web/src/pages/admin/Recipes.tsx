@@ -11,7 +11,9 @@
  * activity. Community approval states (pending/rejected) are a
  * later phase and are NOT in this UI.
  */
+import { useAnimatedList } from '../../lib/use-animated-list'
 import { useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import {
   createAdminRecipe,
   listAdminRecipes,
@@ -78,6 +80,7 @@ function formToCreateBody(form: RecipeForm) {
 }
 
 export function AdminRecipesPage() {
+  const animateRows = useAnimatedList<HTMLTableSectionElement>()
   const { t, lang } = useLanguage()
   const [statusFilter, setStatusFilter] = useState<'' | AdminRecipeStatus>('')
   const [offset, setOffset] = useState(0)
@@ -383,6 +386,7 @@ export function AdminRecipesPage() {
               type="button"
               className="btn btn-primary"
               disabled={saving || (editingId !== null && touched.size === 0)}
+              aria-busy={saving}
               onClick={submitForm}
             >
               {t['admin.save']}
@@ -405,8 +409,8 @@ export function AdminRecipesPage() {
       {actionError && <p className="page-error">{t['admin.userActionFailed']}</p>}
       {error ? (
         <AdminLoadError onRetry={refresh} />
-      ) : loading ? (
-        <p className="page-note">{t['admin.loading']}</p>
+      ) : loading && !items.length ? (
+        <LoadingSkeleton label={t['admin.loading']} />
       ) : items.length === 0 ? (
         <p className="page-empty">{t['admin.recipesEmpty']}</p>
       ) : (
@@ -423,7 +427,7 @@ export function AdminRecipesPage() {
                   <th>{t['admin.edit']}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody ref={animateRows}>
                 {items.map((r) => (
                   <tr key={r.id}>
                     <td>

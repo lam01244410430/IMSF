@@ -8,6 +8,7 @@
  * states plainly.
  */
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import {
   getMaintenanceHistory,
   listEquipments,
@@ -153,8 +154,8 @@ export function MaintenancePage() {
           {error}
         </p>
       )}
-      {householdLoading && <p>加载中…</p>}
-      {loading && <p>加载中…</p>}
+      {householdLoading && <LoadingSkeleton label="加载中…" />}
+      {loading && <LoadingSkeleton label="加载中…" />}
       {!loading && equipments.length === 0 && !householdLoading && (
         <p className="page-empty">暂无设备</p>
       )}
@@ -195,7 +196,7 @@ export function MaintenancePage() {
                 ? ` · 周期 ${selected.maintenance_interval_days} 天`
                 : ''}
             </p>
-            {historyLoading && <p>加载中…</p>}
+            {historyLoading && <LoadingSkeleton label="加载中…" />}
             {history.length === 0 && !historyLoading && <p className="page-empty">暂无保养记录</p>}
             <ul className="maintenance-history">
               {history.map((log) => (
@@ -287,7 +288,7 @@ export function MaintenancePage() {
                   {formOk}
                 </p>
               )}
-              <button type="submit" className="btn btn-primary" disabled={submitting}>
+              <button type="submit" className="btn btn-primary" disabled={submitting} aria-busy={submitting}>
                 {submitting ? '保存中…' : '记录保养'}
               </button>
             </form>

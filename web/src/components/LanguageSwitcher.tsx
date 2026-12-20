@@ -26,6 +26,7 @@
  */
 import { useEffect, useId, useRef, useState } from 'react'
 import { LANGUAGES, useLanguage, type Language } from '../lib/i18n'
+import { OverlayMotion, OverlayPresence } from './OverlayMotion'
 
 function ChevronIcon({ open }: { open: boolean }) {
   return (
@@ -214,8 +215,8 @@ export function LanguageSwitcher({
         <span className="lang-switcher-code">{current.short}</span>
         <ChevronIcon open={open} />
       </button>
-      {open ? (
-        <div
+      <OverlayPresence>{open ? (
+        <OverlayMotion kind="flush"
           className="lang-panel"
           role="menu"
           id={panelId}
@@ -252,8 +253,8 @@ export function LanguageSwitcher({
               </li>
             ))}
           </ul>
-        </div>
-      ) : null}
+        </OverlayMotion>
+      ) : null}</OverlayPresence>
     </span>
   )
 }

@@ -19,6 +19,7 @@
  * (contract §2 #9: the receipts table IS the durable tracking).
  */
 import { useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import {
   getAdminHealth,
   listAdminJobs,
@@ -174,7 +175,7 @@ export function AdminSystemPage() {
     return (
       <div className="page">
         <h1 className="page-title">{t['admin.sysTitle']}</h1>
-        <p className="page-note">{t['admin.loading']}</p>
+        <LoadingSkeleton label={t['admin.loading']} />
       </div>
     )
   }
@@ -294,7 +295,7 @@ export function AdminSystemPage() {
         {jobsError ? (
           <p className="page-error">{t['admin.loadError']}</p>
         ) : !jobs ? (
-          <p className="page-note">{t['admin.loading']}</p>
+          <LoadingSkeleton label={t['admin.loading']} />
         ) : jobs.history.length === 0 ? (
           <p className="page-empty">{t['admin.sysJobsEmpty']}</p>
         ) : (
@@ -374,7 +375,7 @@ export function AdminSystemPage() {
         {receiptJobsError ? (
           <p className="page-error">{t['admin.loadError']}</p>
         ) : !receiptJobs ? (
-          <p className="page-note">{t['admin.loading']}</p>
+          <LoadingSkeleton label={t['admin.loading']} />
         ) : receiptJobs.items.length === 0 ? (
           <p className="page-empty">{t['admin.sysReceiptJobsEmpty']}</p>
         ) : (

@@ -12,6 +12,8 @@
  * NO bulk export, NO delete, NO password-reset UI in v1.
  */
 import { useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
+import { OverlayMotion, OverlayPresence } from '../../components/OverlayMotion'
 import { Link, useParams } from 'react-router-dom'
 import {
   getAdminUser,
@@ -190,7 +192,7 @@ export function AdminUserDetailPage() {
     return (
       <div className="page">
         <h1 className="page-title">{t['admin.userDetail']}</h1>
-        <p className="page-note">{t['admin.loading']}</p>
+        <LoadingSkeleton label={t['admin.loading']} />
       </div>
     )
   }
@@ -282,8 +284,9 @@ export function AdminUserDetailPage() {
           >
             {disabled ? t['admin.userEnable'] : t['admin.userDisable']}
           </button>
-        ) : (
-          <div className="admin-confirm" role="dialog" aria-label={t['admin.userReason']}>
+        ) : null}
+        <OverlayPresence>{confirming !== null && (
+          <OverlayMotion className="admin-confirm" role="dialog" aria-label={t['admin.userReason']}>
             <p>
               <strong>
                 {user.name} · {user.email}
@@ -312,6 +315,7 @@ export function AdminUserDetailPage() {
                 type="button"
                 className={confirming === 'disable' ? 'btn btn-error' : 'btn btn-primary'}
                 disabled={acting}
+                aria-busy={acting}
                 onClick={submitStatusChange}
               >
                 {t['admin.confirm']}
@@ -329,8 +333,8 @@ export function AdminUserDetailPage() {
                 {t['admin.cancel']}
               </button>
             </div>
-          </div>
-        )}
+          </OverlayMotion>
+        )}</OverlayPresence>
       </section>
 
       <section aria-label={t['admin.userInspect']}>
@@ -403,7 +407,7 @@ export function AdminUserDetailPage() {
           <p className="page-error">{t['admin.userReasonRequired']}</p>
         )}
         {inspectError && <p className="page-error">{t['admin.loadError']}</p>}
-        {inspectLoading && <p className="page-note">{t['admin.loading']}</p>}
+        {inspectLoading && <LoadingSkeleton label={t['admin.loading']} />}
         {inspectItems !== null && !inspectLoading && (
           <>
             {inspectItems.length === 0 ? (

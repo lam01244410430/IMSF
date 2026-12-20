@@ -7,6 +7,7 @@
  * (which has no sidebar item).
  */
 import { useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   getStoredUserEmail,
@@ -86,7 +87,7 @@ export function MinePage() {
       </section>
       <section className="mine-section" aria-label="家庭">
         <h2>家庭</h2>
-        {loading && <p>加载中…</p>}
+        {loading && <LoadingSkeleton label="加载中…" />}
         {error && <p className="page-error">{error}</p>}
         {!loading && households.length === 0 && <p className="page-empty">暂无家庭</p>}
         <dl className="mine-list">

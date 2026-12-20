@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { PublicHeader } from '../components/PublicHeader'
+import { LoadingSkeleton } from '../components/LoadingSkeleton'
 import { isLoggedIn } from '../lib/auth'
 import { searchKnowledge, type KnowledgeResult } from '../lib/knowledge'
 import { fill, useLanguage } from '../lib/i18n'
@@ -126,9 +127,7 @@ export function KnowledgePage() {
             </p>
           </div>
         ) : loading ? (
-          <p className="blog-empty-subtitle" role="status">
-            {t['knowledge.searching']}
-          </p>
+          <LoadingSkeleton label={t['knowledge.searching']} />
         ) : error ? (
           <div className="blog-error" role="alert">
             <p>{t['knowledge.searchError']}</p>

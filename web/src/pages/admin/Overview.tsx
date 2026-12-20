@@ -10,6 +10,7 @@
  * person can have two accounts (plan §4.1).
  */
 import { useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { Link } from 'react-router-dom'
 import { getAdminStats, type AdminStats } from '../../lib/admin'
 import { fill, useLanguage } from '../../lib/i18n'
@@ -48,7 +49,7 @@ export function AdminOverviewPage() {
     return (
       <div className="page">
         <h1 className="page-title">{t['admin.ovTitle']}</h1>
-        <p className="page-note">{t['admin.loading']}</p>
+        <LoadingSkeleton label={t['admin.loading']} />
       </div>
     )
   }
