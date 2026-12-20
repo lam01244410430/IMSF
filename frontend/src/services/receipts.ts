@@ -10,8 +10,10 @@
  * - GET /receipts/{id} → receipt + `lines: [receipt_line]` +
  *   `inventory_created: n`.
  * - POST /receipts/{id}/confirm `{lines: [{line_id, quantity, unit, price,
- *   is_stock_item}]}` → receipt detail mới (200); 409 khi không còn
- *   needs_review; 422 khi line không hợp lệ.
+ *   is_stock_item, raw_name?, canonical_name?}]}` → receipt detail mới (200);
+ *   409 khi không còn needs_review; 422 khi line không hợp lệ. Payload là
+ *   toàn bộ line set sau sửa: id cũ update, id bị bỏ khỏi payload bị xóa,
+ *   `line_id: null` insert dòng mới.
  * - GET /receipts/{id}/image → ảnh gốc (cần auth).
  *
  * LƯU Ý QUAN TRỌNG — `price` trong receipt_line và trong payload confirm là
@@ -72,19 +74,17 @@ export interface ReceiptDetail extends Receipt {
 }
 
 export interface ConfirmLineInput {
-  /**
-   * D-F3 (doc §10.2, task Phase B): dòng client thêm gửi `line_id: null`
-   * theo đề xuất của design doc. Backend hiện tại (ConfirmLine.line_id:
-   * uuid.UUID bắt buộc + kiểm tra line thuộc receipt, 422 nếu không) CHƯA
-   * chấp nhận null — confirm có dòng thêm sẽ 422 cho tới khi backend xác
-   * nhận/đổi shape. Client vẫn gửi null theo chỉ đạo, không tự bịa UUID.
-   */
+  /** Dòng client thêm gửi `line_id: null` + `raw_name` (D-F3 đã chốt). */
   line_id: string | null
   quantity: number
   unit: string
   /** Tiểu kế của dòng (không phải đơn giá). */
   price: number
   is_stock_item: boolean
+  /** Bắt buộc với dòng thêm mới; backend cũng cho phép sửa tên dòng cũ. */
+  raw_name?: string
+  /** Tên canonical đã có trong master_ingredients; null = không override. */
+  canonical_name?: string | null
 }
 
 export function listReceipts(

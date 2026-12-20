@@ -3,10 +3,8 @@
  * editor + live summary + action bar + confirm (200/409/422).
  *
  * 重新识别 ẨN (D-F2 — backend không có endpoint reprocess, §10.2).
- * Dòng thêm gửi line_id: null (D-F3) — backend hiện tại 422 cho tới khi
- * xác nhận/đổi shape (xem services/receipts.ts).
- * Input tên chuẩn cho dòng 未匹配 là display-only: ConfirmLine không có
- * field canonical_name nên tên gõ vào không gửi lên được (chờ backend).
+ * Dòng thêm gửi line_id: null + raw_name; canonical_name được gửi khi có
+ * để backend map vào master_ingredients (D-F3 đã chốt backend).
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Image, Text, View } from '@tarojs/components'
@@ -79,6 +77,24 @@ function map422Errors(
     }
   }
   return { errors, count }
+}
+
+function adoptReturnedLineIds(res: ReceiptDetail) {
+  const state = useReviewDraftStore.getState()
+  if (state.lines.length !== res.lines.length) return
+  useReviewDraftStore.setState((s) => ({
+    lines: s.lines.map((line, index) => {
+      if (line.lineId) return line
+      const returned = res.lines[index]
+      return {
+        ...line,
+        clientKey: returned.id,
+        lineId: returned.id,
+        isNew: false,
+        canonicalName: line.canonicalName || returned.canonical_name,
+      }
+    }),
+  }))
 }
 
 export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
@@ -160,6 +176,8 @@ export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
       unit: l.unit,
       price: draftLineTotal(l),
       is_stock_item: l.isStockItem,
+      raw_name: l.rawName.trim(),
+      canonical_name: l.canonicalName,
     }))
     const sentSum = reviewLinesSum(lines)
     setConfirming(true)
@@ -168,6 +186,7 @@ export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
       if (res.status === 'completed') {
         setConfirmed({ detail: res, sum: sentSum })
       } else if (res.status === 'needs_review') {
+        adoptReturnedLineIds(res)
         setDetailOverride(res)
         showToast('仍有差额，请继续核对', 'info')
       } else {

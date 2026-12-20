@@ -11,10 +11,9 @@
  * - completed: read-only lines + how many items went to the fridge.
  *
  * D-F2: reprocess buttons stay HIDDEN (no client re-POST exists).
- * D-F3: there is NO add-line control. The backend's ConfirmLine
- * requires `line_id` to be a UUID of a line belonging to this receipt
- * and confirm only UPDATEs — a client-added line would 422. The page
- * says this in plain text instead of pretending added lines work.
+ * D-F3 is closed: review submits the full corrected line set — existing
+ * lines update, omitted lines delete, and added lines submit line_id=null
+ * with raw_name. canonical_name can map a line to a master ingredient.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -45,8 +44,10 @@ function receiptTone(status: ReceiptDetail['status']): ChipTone {
 }
 
 interface LineDraft {
-  line_id: string
+  client_key: string
+  line_id: string | null
   raw_name: string
+  canonical_name: string
   quantity: string
   unit: string
   unitPrice: string
@@ -55,12 +56,30 @@ interface LineDraft {
 
 function toDraft(line: ReceiptDetail['lines'][number]): LineDraft {
   return {
+    client_key: line.id,
     line_id: line.id,
     raw_name: line.raw_name,
+    canonical_name: line.canonical_name ?? '',
     quantity: String(line.quantity),
     unit: line.unit,
     unitPrice: String(unitPriceFromLine(line.price, line.quantity)),
     is_stock_item: line.is_stock_item,
+  }
+}
+
+let addedLineCounter = 0
+
+function emptyDraft(): LineDraft {
+  addedLineCounter += 1
+  return {
+    client_key: `new-${addedLineCounter}`,
+    line_id: null,
+    raw_name: '',
+    canonical_name: '',
+    quantity: '1',
+    unit: '个',
+    unitPrice: '0',
+    is_stock_item: true,
   }
 }
 
@@ -105,6 +124,36 @@ export function ReceiptDetailPage() {
     setDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)))
   }
 
+  const addDraft = () => {
+    setConfirmError(null)
+    setDrafts((prev) => [...prev, emptyDraft()])
+  }
+
+  const removeDraft = (index: number) => {
+    setConfirmError(null)
+    if (drafts.length <= 1) {
+      setConfirmError('至少保留一行明细')
+      return
+    }
+    setDrafts((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const adoptReturnedLineIds = (res: ReceiptDetail) => {
+    setDrafts((prev) => {
+      if (prev.length !== res.lines.length) return prev
+      return prev.map((d, i) => {
+        if (d.line_id) return d
+        const returned = res.lines[i]
+        return {
+          ...d,
+          client_key: returned.id,
+          line_id: returned.id,
+          canonical_name: d.canonical_name || returned.canonical_name || '',
+        }
+      })
+    })
+  }
+
   const handleConfirm = async () => {
     if (!detail) return
     setConfirmError(null)
@@ -116,8 +165,12 @@ export function ReceiptDetailPage() {
         setConfirmError('请填写每一行的单位')
         return
       }
-      if (!(q > 0) || Number.isNaN(price) || price < 0) {
-        setConfirmError('请检查每一行的数量与单价（数量须大于 0）')
+      if (!d.raw_name.trim()) {
+        setConfirmError('请填写每一行的商品名称')
+        return
+      }
+      if (!(q > 0) || Number.isNaN(price) || (price < 0 && d.is_stock_item)) {
+        setConfirmError('请检查每一行的数量与单价（数量须大于 0；负数仅限不入库的优惠/费用行）')
         return
       }
       lines.push({
@@ -126,6 +179,8 @@ export function ReceiptDetailPage() {
         unit: d.unit.trim(),
         price,
         is_stock_item: d.is_stock_item,
+        raw_name: d.raw_name.trim(),
+        canonical_name: d.canonical_name.trim() || null,
       })
     }
     if (lines.length === 0) {
@@ -136,8 +191,13 @@ export function ReceiptDetailPage() {
     try {
       const res = await confirmReceipt(detail.id, lines)
       const sum = round2(lines.reduce((acc, l) => acc + l.price, 0))
-      setConfirmed({ inventory_created: res.inventory_created, sum })
       setDetail(res)
+      if (res.status === 'completed') {
+        setConfirmed({ inventory_created: res.inventory_created, sum })
+      } else {
+        adoptReturnedLineIds(res)
+        setConfirmError('仍有差额或信息需要核对，请继续检查后重新提交。')
+      }
     } catch (err) {
       const status = (err as Error & { status?: number }).status
       if (status === 409) {
@@ -231,14 +291,33 @@ export function ReceiptDetailPage() {
                 单价），提交时将与小票总计核对（误差须在 2% 以内）。
               </p>
               <p className="page-note">
-                暂不支持新增行：后端目前只接受属于这张小票的行，新增的行提交时会被拒绝。如需补行，请等待后端支持后再操作。
+                可以新增或删除明细行；提交的是核对后的完整明细。标准名称可留空，填写时需匹配已有食材。
               </p>
               <ul className="review-lines">
                 {drafts.map((d, i) => {
                   const price = draftPrice(d)
                   return (
-                    <li key={d.line_id} className="review-line">
-                      <span className="review-line-name">{d.raw_name}</span>
+                    <li key={d.client_key} className="review-line">
+                      {d.line_id ? (
+                        <span className="review-line-name">{d.raw_name}</span>
+                      ) : (
+                        <label className="review-field review-field-wide">
+                          商品名称
+                          <input
+                            type="text"
+                            value={d.raw_name}
+                            onChange={(e) => updateDraft(i, { raw_name: e.target.value })}
+                          />
+                        </label>
+                      )}
+                      <label className="review-field review-field-wide">
+                        标准名称（可选）
+                        <input
+                          type="text"
+                          value={d.canonical_name}
+                          onChange={(e) => updateDraft(i, { canonical_name: e.target.value })}
+                        />
+                      </label>
                       <label className="review-field">
                         数量
                         <input
@@ -280,10 +359,22 @@ export function ReceiptDetailPage() {
                         />
                         入库
                       </label>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => removeDraft(i)}
+                      >
+                        删除
+                      </button>
                     </li>
                   )
                 })}
               </ul>
+              <p>
+                <button type="button" className="btn btn-sm" onClick={addDraft}>
+                  ＋ 添加一行
+                </button>
+              </p>
               <div className="review-summary" aria-label="核对汇总">
                 <span>
                   行小计合计 {formatMoney(linesSum, currency)}

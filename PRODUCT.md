@@ -199,12 +199,14 @@ Constraints that future work must preserve:
   counts, prices, or legal text. Empty review slots stay visibly empty
   until real feedback exists; the privacy-policy / terms pages stay
   "being written" until real text exists.
-- **Known open gaps (do not paper over):** D-F3 added receipt lines
-  return 422 on the current backend (confirm only UPDATEs, never
-  INSERTs — needs a backend change); SMS OTP H5 login, offline
-  queue and WebSocket are deferred. (Dark mode shipped in Dashboard
-  Phase A; the `#D32F2F` error-text gap is closed too — all light
-  error text is now `#B71C1C`.)
+- **Known open gaps (do not paper over):** SMS OTP H5 login, offline
+  queue and WebSocket are deferred; D-F2 receipt reprocess is still
+  absent, so the 重新识别 buttons stay hidden. (D-F3 is closed: confirm
+  accepts a full corrected line set — updates existing lines, inserts
+  `line_id: null` lines with `raw_name`, deletes omitted lines, and
+  accepts `canonical_name` for master-ingredient mapping. Dark mode
+  shipped in Dashboard Phase A; the `#D32F2F` error-text gap is closed
+  too — all light error text is now `#B71C1C`.)
 
 ## Brand Commitments
 

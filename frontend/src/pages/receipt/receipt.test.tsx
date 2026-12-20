@@ -174,8 +174,14 @@ describe('Screen 03 — Needs Review', () => {
     })
     expect(confirmCall()?.data).toEqual({
       lines: [
-        { line_id: 'l-1', quantity: 2, unit: '个', price: 4, is_stock_item: true },
-        { line_id: 'l-2', quantity: 1, unit: '瓶', price: 3.5, is_stock_item: true },
+        {
+          line_id: 'l-1', quantity: 2, unit: '个', price: 4, is_stock_item: true,
+          raw_name: '伊利纯牛奶 250ml', canonical_name: '纯牛奶',
+        },
+        {
+          line_id: 'l-2', quantity: 1, unit: '瓶', price: 3.5, is_stock_item: true,
+          raw_name: '农夫山泉 550ml', canonical_name: null,
+        },
       ],
     })
     expect(await screen.findByText('已确认并入库')).toBeTruthy()
@@ -215,6 +221,53 @@ describe('Screen 03 — Needs Review', () => {
     await waitFor(() => {
       expect(useUiStore.getState().toasts.at(-1)?.message).toBe('小票状态已更新，请查看最新结果')
     })
+  })
+
+  it('adopts returned ids for added lines before a second confirm', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    const added = line({
+      id: 'l-new',
+      line_no: 3,
+      raw_name: '鲜鸡蛋 10枚',
+      quantity: 1,
+      unit: '个',
+      price: 0,
+      canonical_ingredient_id: null,
+      canonical_name: null,
+    })
+    confirmResponse = detail({
+      status: 'needs_review',
+      error_message: 'tổng dòng lệch 25.00% so với tổng hóa đơn',
+      lines: [line({}), line({
+        id: 'l-2',
+        line_no: 2,
+        raw_name: '农夫山泉 550ml',
+        quantity: 1,
+        unit: '瓶',
+        price: 3.5,
+        canonical_ingredient_id: null,
+        canonical_name: null,
+      }), added],
+    })
+    renderPage()
+    expect(await screen.findByText('确认并入库')).toBeTruthy()
+    fireEvent.click(screen.getByText('＋ 添加一行'))
+    fireEvent.change(screen.getByLabelText('商品名称'), { target: { value: '鲜鸡蛋 10枚' } })
+    fireEvent.click(screen.getByText('确认并入库'))
+
+    await waitFor(() => {
+      expect(useReviewDraftStore.getState().lines[2]?.lineId).toBe('l-new')
+    })
+    const confirmCalls = () => vi.mocked(taroMock.request).mock.calls
+      .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/confirm'))
+      .map((c) => c[0] as { data?: { lines?: Array<{ line_id: string | null }> } })
+    expect(confirmCalls()[0]?.data?.lines?.[2]?.line_id).toBeNull()
+
+    fireEvent.click(screen.getByText('确认并入库'))
+    await waitFor(() => {
+      expect(confirmCalls().length).toBeGreaterThan(1)
+    })
+    expect(confirmCalls()[1]?.data?.lines?.[2]?.line_id).toBe('l-new')
   })
 
   it('deletes a line with a 5s undo bar', async () => {

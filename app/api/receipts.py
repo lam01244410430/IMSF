@@ -12,10 +12,14 @@
 - GET /api/v2/receipts/{id}/image: same-household only (else 403).
 - POST /api/v2/receipts/{id}/confirm (§5.1, §5.4): only when status =
   needs_review, else 409. Body {lines: [{line_id, quantity, unit,
-  price, is_stock_item}]}. Applies the corrections, re-runs the §6.4
-  reconciliation on the corrected lines; if it passes, creates
-  inventory_items for is_stock_item lines (same expiry logic as the
-  worker) and marks completed; if it still fails, stays needs_review
+  price, is_stock_item, raw_name?, canonical_name?}]}. The submitted
+  lines are the receipt's full corrected line set: existing IDs are
+  updated, omitted existing lines are deleted, and line_id=null inserts
+  a user-added line (raw_name required). canonical_name optionally maps
+  a line to an existing master ingredient. Applies the corrections,
+  re-runs the §6.4 reconciliation on the corrected lines; if it passes,
+  creates inventory_items for is_stock_item lines (same expiry logic as
+  the worker) and marks completed; if it still fails, stays needs_review
   with the updated error_message and the corrected lines saved. The
   whole confirm (lines update + inventory creation + status change)
   runs in ONE database transaction.
@@ -39,7 +43,8 @@ from app.db import (IDEMPOTENCY_PREFIX, IDEMPOTENCY_TTL_SECONDS, QUEUE_KEY,
                     get_engine, get_redis)
 from app.ledger import insert_receipt_transaction
 from app.rag import shelf_life_days_for
-from app.reconcile import check_reconciliation, insert_inventory_item
+from app.reconcile import (check_reconciliation, insert_inventory_item,
+                           normalize_name, resolve_canonical)
 
 router = APIRouter(prefix="/api/v2/receipts", tags=["receipts"])
 
@@ -74,15 +79,43 @@ _RECEIPT_COLS = ("id, household_id, uploaded_by_user_id, image_url,"
 
 
 class ConfirmLine(BaseModel):
-    line_id: uuid.UUID
+    line_id: uuid.UUID | None = None
     quantity: Decimal
     unit: str
     price: Decimal
     is_stock_item: bool
+    raw_name: str | None = None
+    canonical_name: str | None = None
 
 
 class ConfirmBody(BaseModel):
     lines: list[ConfirmLine] = Field(min_length=1)
+
+
+def _load_master_map(conn) -> dict[str, dict]:
+    rows = conn.execute(
+        text("SELECT id, canonical_name, default_storage_zone,"
+             " default_shelf_life_days FROM master_ingredients")
+    ).all()
+    return {
+        normalize_name(r[1]): {"id": r[0], "name": r[1], "zone": r[2],
+                               "shelf_life": r[3]}
+        for r in rows
+    }
+
+
+def _load_alias_map(conn, master_map: dict[str, dict]) -> dict[str, dict]:
+    by_id = {entry["id"]: entry for entry in master_map.values()}
+    rows = conn.execute(
+        text("SELECT alias, master_ingredient_id"
+             " FROM master_ingredient_aliases")
+    ).all()
+    alias_map: dict[str, dict] = {}
+    for alias, ingredient_id in rows:
+        entry = by_id.get(ingredient_id)
+        if entry is not None:
+            alias_map[normalize_name(alias)] = entry
+    return alias_map
 
 
 @router.post("", status_code=202)
@@ -269,15 +302,42 @@ def confirm_receipt(receipt_id: uuid.UUID,
             {"rid": receipt_id},
         ).all()
         by_id = {str(r[0]): r for r in existing}
-        # §5.4 422: invalid corrected line (quantity <= 0; negative
-        # price except on a non-stock discount/fee line; empty unit;
-        # line_id that is not part of this receipt).
-        for cl in body.lines:
-            key = str(cl.line_id)
-            if key not in by_id:
+        master_map = _load_master_map(conn)
+        alias_map = _load_alias_map(conn, master_map)
+        master_by_id = {entry["id"]: entry for entry in master_map.values()}
+
+        # Validate every submitted line before writing anything. The body
+        # is the full corrected line set: existing ids update, ids omitted
+        # by the client are deleted below, and line_id=null inserts a new
+        # user-added line.
+        prepared = []
+        seen_line_ids = set()
+        for index, cl in enumerate(body.lines):
+            key = str(cl.line_id) if cl.line_id else f"new line {index + 1}"
+            existing_row = None
+            if cl.line_id is not None:
+                if cl.line_id in seen_line_ids:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"line_id {key} is duplicated")
+                seen_line_ids.add(cl.line_id)
+                existing_row = by_id.get(key)
+                if existing_row is None:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"line_id {key} is not part of this receipt")
+            raw_input = (cl.raw_name.strip()
+                         if cl.raw_name is not None else None)
+            if cl.raw_name is not None and not raw_input:
                 raise HTTPException(
                     status_code=422,
-                    detail=f"line_id {key} is not part of this receipt")
+                    detail=f"line {key}: raw_name must not be empty")
+            if existing_row is None and raw_input is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"line {key}: raw_name is required when"
+                           " line_id is null")
+            effective_raw = raw_input or existing_row[2]
             if cl.quantity <= 0:
                 raise HTTPException(
                     status_code=422,
@@ -291,15 +351,71 @@ def confirm_receipt(receipt_id: uuid.UUID,
                     status_code=422,
                     detail=f"line {key}: negative price is only allowed"
                            " on a non-stock (discount/fee) line")
-        for cl in body.lines:
-            conn.execute(
-                text("UPDATE receipt_lines SET quantity=:qty, unit=:unit,"
-                     " price=:price, is_stock_item=:stock WHERE id=:lid"),
-                {"qty": cl.quantity, "unit": cl.unit.strip(),
-                 "price": cl.price, "stock": cl.is_stock_item,
-                 "lid": cl.line_id},
-            )
-        # Re-run §6.4 on ALL lines (corrected + untouched).
+
+            canonical_input = (cl.canonical_name or "").strip()
+            if canonical_input:
+                canon = master_map.get(normalize_name(canonical_input))
+                if canon is None:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"line {key}: canonical_name"
+                               f" '{canonical_input}' is not a known"
+                               " master ingredient")
+                canonical_id = canon["id"]
+            elif existing_row is None or (
+                    raw_input is not None
+                    and normalize_name(raw_input) != normalize_name(existing_row[2])):
+                resolved = resolve_canonical(
+                    effective_raw, None, master_map, alias_map=alias_map)
+                canonical_id = resolved["id"] if resolved else None
+            else:
+                canonical_id = existing_row[7]
+            prepared.append({
+                "line": cl,
+                "existing": existing_row,
+                "raw_name": effective_raw,
+                "canonical_id": canonical_id,
+            })
+
+        # Omitted existing lines are user-deleted lines: the client submits
+        # the full corrected set after its 删除此行/undo editing.
+        submitted_ids = {cl.line_id for cl in body.lines if cl.line_id is not None}
+        for old in existing:
+            if old[0] not in submitted_ids:
+                conn.execute(
+                    text("DELETE FROM receipt_lines WHERE id=:lid"),
+                    {"lid": old[0]},
+                )
+
+        next_line_no = max((r[1] for r in existing), default=0)
+        for item in prepared:
+            cl = item["line"]
+            if item["existing"] is not None:
+                conn.execute(
+                    text("UPDATE receipt_lines SET raw_name=:raw,"
+                         " quantity=:qty, unit=:unit, price=:price,"
+                         " canonical_ingredient_id=:canon,"
+                         " is_stock_item=:stock WHERE id=:lid"),
+                    {"raw": item["raw_name"], "qty": cl.quantity,
+                     "unit": cl.unit.strip(), "price": cl.price,
+                     "canon": item["canonical_id"],
+                     "stock": cl.is_stock_item, "lid": cl.line_id},
+                )
+            else:
+                next_line_no += 1
+                conn.execute(
+                    text("INSERT INTO receipt_lines (receipt_id, line_no,"
+                         " raw_name, quantity, unit, price, currency,"
+                         " canonical_ingredient_id, is_stock_item)"
+                         " VALUES (:rid, :line_no, :raw, :qty, :unit,"
+                         " :price, :cur, :canon, :stock)"),
+                    {"rid": receipt_id, "line_no": next_line_no,
+                     "raw": item["raw_name"], "qty": cl.quantity,
+                     "unit": cl.unit.strip(), "price": cl.price,
+                     "cur": row[7], "canon": item["canonical_id"],
+                     "stock": cl.is_stock_item},
+                )
+        # Re-run §6.4 on the receipt's full corrected line set.
         lines_total = conn.execute(
             text("SELECT COALESCE(SUM(price), 0) FROM receipt_lines"
                  " WHERE receipt_id=:rid"),
@@ -319,15 +435,6 @@ def confirm_receipt(receipt_id: uuid.UUID,
         else:
             # Reconciliation passed: create inventory for stock lines
             # (same expiry logic as the worker), then complete.
-            master_rows = conn.execute(
-                text("SELECT id, canonical_name, default_storage_zone,"
-                     " default_shelf_life_days FROM master_ingredients")
-            ).all()
-            master_by_id = {
-                r[0]: {"id": r[0], "name": r[1], "zone": r[2],
-                       "shelf_life": r[3]}
-                for r in master_rows
-            }
             # Defensive: a needs_review receipt should have no inventory,
             # but never create duplicates if one somehow exists.
             conn.execute(
