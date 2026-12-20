@@ -11,7 +11,7 @@ export const landingCopy = {
     storyIntro: '一张小票只需核对一次。确认后，食材和开销各有去处。',
     skip: '跳过演示',
     steps: [
-      ['拍下小票', '用微信小程序拍下买菜小票，在网页查看小票及识别状态。'],
+      ['拍下小票', '从一张买菜小票的照片开始。演示中，小票记录会显示识别进度。'],
       ['核对再确认', '检查商品、数量和金额，并选择哪些食材要入库。'],
       ['两处同时更新', '确认后，所选食材进入冰箱清单，支出计入家庭账本。'],
     ],
@@ -34,7 +34,7 @@ export const landingCopy = {
     storyIntro: 'Chỉ cần kiểm tra hóa đơn một lần. Sau khi xác nhận, thực phẩm và khoản chi đều có chỗ riêng.',
     skip: 'Bỏ qua phần minh họa',
     steps: [
-      ['Chụp hóa đơn', 'Dùng Mini Program WeChat để chụp hóa đơn rồi xem hóa đơn và trạng thái nhận diện trên web.'],
+      ['Chụp hóa đơn', 'Bắt đầu với ảnh hóa đơn đi chợ. Trong phần minh họa, danh sách hóa đơn hiển thị tiến độ nhận diện.'],
       ['Kiểm tra rồi xác nhận', 'Kiểm tra mặt hàng, số lượng, số tiền và chọn thực phẩm cần nhập kho.'],
       ['Cập nhật hai nơi', 'Sau khi xác nhận, thực phẩm đã chọn vào tủ lạnh và khoản chi vào sổ gia đình.'],
     ],
@@ -57,7 +57,7 @@ export const landingCopy = {
     storyIntro: 'Check a receipt once. After confirmation, food and spending go to two different places.',
     skip: 'Skip the walkthrough',
     steps: [
-      ['Capture the receipt', 'Snap a grocery receipt in the WeChat Mini Program, then check its recognition status on the web.'],
+      ['Capture the receipt', 'Start with a photo of a grocery receipt. In this walkthrough, the receipt history shows the recognition status.'],
       ['Review and confirm', 'Check the items, quantities, and totals, and choose what goes into the fridge.'],
       ['See both updates', 'Once confirmed, selected groceries go into your fridge inventory and spending goes into your household ledger.'],
     ],
