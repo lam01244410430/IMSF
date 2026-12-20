@@ -76,10 +76,10 @@ describe('route guards', () => {
     expect(screen.getByRole('heading', { name: '登录' })).toBeDefined()
   })
 
-  it('unauthenticated / shows 登录 and 注册 in the landing header', () => {
+  it('unauthenticated / shows 登录 and 注册 in the landing header', async () => {
     renderAt('/')
     // Scoped to the header: the footer also links 登录 / 注册 / 进入应用.
-    const header = document.querySelector('.landing-header') as HTMLElement
+    const header = await screen.findByRole('banner')
     expect(within(header).getByRole('link', { name: '登录' })).toBeDefined()
     expect(within(header).getByRole('link', { name: '注册' })).toBeDefined()
     expect(
@@ -87,11 +87,11 @@ describe('route guards', () => {
     ).toBeNull()
   })
 
-  it('authenticated / shows 进入应用 in the landing header', () => {
+  it('authenticated / shows 进入应用 in the landing header', async () => {
     setTokens(fakeJwt(Math.floor(Date.now() / 1000) + 600), 'refresh-1')
     renderAt('/')
     // Scoped to the header: the footer still links 注册 / 进入应用.
-    const header = document.querySelector('.landing-header') as HTMLElement
+    const header = await screen.findByRole('banner')
     expect(
       within(header).getByRole('link', { name: '进入应用' }),
     ).toBeDefined()

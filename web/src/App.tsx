@@ -12,7 +12,6 @@ import { AdminUsersPage } from './pages/admin/Users'
 import { BlogPage } from './pages/Blog'
 import { BlogPostPage } from './pages/BlogPost'
 import { KnowledgePage } from './pages/Knowledge'
-import { LandingPage } from './pages/Landing'
 import { LegalPage } from './pages/Legal'
 import { LoginPage } from './pages/Login'
 import { NotFoundPage } from './pages/NotFound'
@@ -30,6 +29,9 @@ import { ThemeProvider } from './lib/ThemeProvider'
 
 const DashboardPage = lazy(() =>
   import('./pages/app/Dashboard').then(({ DashboardPage }) => ({ default: DashboardPage })),
+)
+const LandingPage = lazy(() =>
+  import('./pages/Landing').then(({ LandingPage }) => ({ default: LandingPage })),
 )
 
 /**
@@ -77,7 +79,7 @@ const DashboardPage = lazy(() =>
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<LandingPage />} />
+      <Route path="/" element={<Suspense fallback={null}><LandingPage /></Suspense>} />
       <Route
         path="/login"
         element={

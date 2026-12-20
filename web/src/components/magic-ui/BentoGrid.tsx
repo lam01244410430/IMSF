@@ -13,7 +13,7 @@ export function BentoCard({
   description,
   children,
 }: {
-  number: string
+  number?: string
   name: string
   description: string
   children: ReactNode
@@ -25,7 +25,7 @@ export function BentoCard({
       whileHover={reduceMotion ? undefined : { y: -3 }}
       transition={{ duration: 0.18 }}
     >
-      <span className="landing-bento-number" aria-hidden="true">{number}</span>
+      {number && <span className="landing-bento-number" aria-hidden="true">{number}</span>}
       <div className="feature-text">
         <h2>{name}</h2>
         <p>{description}</p>

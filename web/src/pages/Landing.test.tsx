@@ -82,22 +82,19 @@ describe('header', () => {
   })
 })
 
-describe('hero + trust', () => {
-  it('renders the hero headline, sub-headline and three value props', () => {
+describe('hero and spending', () => {
+  it('renders one headline and keeps both registration CTAs', () => {
     renderLanding()
     expect(
       screen.getByRole('heading', {
-        name: '拍一张小票，冰箱和账本都记好了。',
+        name: '一张小票。 更新冰箱和账本。',
       }),
     ).toBeTruthy()
     expect(
       screen.getByText(
-        'IMSF 帮一家人管好冰箱、记好每一笔支出，快过期的食材还会推荐菜谱。',
+        '拍下买菜小票，核对识别结果。确认后，食材进冰箱，支出进账本。',
       ),
     ).toBeTruthy()
-    expect(screen.getByText('拍照自动入库记账')).toBeTruthy()
-    expect(screen.getByText('快过期，推荐菜谱')).toBeTruthy()
-    expect(screen.getByText('一家人，共用一本账')).toBeTruthy()
     const ctas = screen.getAllByRole('link', { name: '开始免费使用' })
     expect(ctas).toHaveLength(2)
     for (const cta of ctas) {
@@ -105,61 +102,60 @@ describe('hero + trust', () => {
     }
   })
 
-  it('uses the real dashboard image in the hero without a mock phone frame', () => {
+  it('uses responsive dashboard screenshots in decorative device frames', () => {
     renderLanding()
-    const band = document.querySelector('.landing-hero-band') as HTMLElement
+    const band = document.querySelector('.showcase-hero') as HTMLElement
     expect(band).toBeTruthy()
     expect(document.querySelector('.phone-mock')).toBeNull()
     expect(screen.queryByText('应用预览')).toBeNull()
-    // Headline, subtitle, value props and CTAs live inside the band.
     expect(
       within(band).getByRole('heading', {
-        name: '拍一张小票，冰箱和账本都记好了。',
+        name: '一张小票。 更新冰箱和账本。',
       }),
     ).toBeTruthy()
     expect(
       within(band).getByText(
-        'IMSF 帮一家人管好冰箱、记好每一笔支出，快过期的食材还会推荐菜谱。',
+        '拍下买菜小票，核对识别结果。确认后，食材进冰箱，支出进账本。',
       ),
     ).toBeTruthy()
     expect(
       within(band).getByRole('img', { name: /仪表盘实拍/ }).getAttribute('src'),
     ).toBe('/dashboard-hero.png')
+    expect(band.querySelector('source[media]')?.getAttribute('srcset')).toBe('/landing-mobile-light.webp')
   })
 
-  it('renders the three trust columns', () => {
+  it('labels the spending number as December 2026 demo data', () => {
     renderLanding()
-    expect(screen.getByText('为家庭而做')).toBeTruthy()
-    expect(screen.getByText('没有广告')).toBeTruthy()
-    expect(screen.getByText('你的数据属于你')).toBeTruthy()
+    const strip = screen.getByRole('region', { name: /2026 年 12 月支出 · 演示数据/ })
+    expect(strip.textContent).toMatch(/2,846\.75/)
   })
 })
 
 describe('features + how-it-works', () => {
-  it('renders all five feature cards without mock previews', () => {
+  it('renders three feature cards without mock previews', () => {
     renderLanding()
     for (const title of [
-      '智能识别小票',
       '智能冰箱',
       '家庭账本',
-      '社区菜谱',
       '设备保养',
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeTruthy()
     }
-    expect(screen.getAllByRole('article')).toHaveLength(5)
+    expect(screen.getByRole('region', { name: '照顾好一家人的日常' }).querySelectorAll('article')).toHaveLength(3)
     expect(screen.queryByText('界面预览（示意）')).toBeNull()
     expect(
-      hrefOf(screen.getByRole('link', { name: '去看看菜谱 →' })),
+      hrefOf(within(screen.getByRole('contentinfo')).getByRole('link', { name: '菜谱' })),
     ).toBe('/blog')
   })
 
-  it('renders the three steps', () => {
+  it('keeps all three steps available without desktop animation', () => {
     renderLanding()
-    expect(screen.getByRole('heading', { name: '使用方法' })).toBeTruthy()
-    expect(screen.getByText('拍小票')).toBeTruthy()
-    expect(screen.getByText('自动入库记账')).toBeTruthy()
-    expect(screen.getByText('快过期，做道菜')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '从小票到日常' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '拍下小票' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '核对再确认' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '两处同时更新' })).toBeTruthy()
+    expect(hrefOf(screen.getByRole('link', { name: '跳过演示' }))).toBe('#features')
+    expect(document.querySelector('[data-story-track]')?.hasAttribute('data-enhanced')).toBe(false)
   })
 
   it('omits the video section until a video is available', () => {
@@ -188,10 +184,11 @@ describe('FAQ accordion', () => {
     const q1 = screen.getByRole('button', { name: /IMSF 免费吗？/ })
     const q2 = screen.getByRole('button', { name: /支持哪些语言？/ })
     expect(q1.getAttribute('aria-expanded')).toBe('false')
-    expect(q1.getAttribute('aria-controls')).toBe('faq-panel-0')
     expect(screen.queryByText(/家庭使用免费/)).toBeNull()
 
     fireEvent.click(q1)
+    expect(q1.getAttribute('aria-controls')).toBeTruthy()
+    expect(document.getElementById(q1.getAttribute('aria-controls')!)?.textContent).toMatch(/家庭使用免费/)
     expect(q1.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText(/家庭使用免费/)).toBeTruthy()
 
@@ -203,6 +200,14 @@ describe('FAQ accordion', () => {
     fireEvent.click(q2)
     expect(q2.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText(/界面支持中文、越南文和英文/)).toBeNull()
+  })
+
+  it('moves focus between accordion questions with the arrow keys', () => {
+    renderLanding()
+    const buttons = within(screen.getByRole('region', { name: '常见问题' })).getAllByRole('button')
+    buttons[0].focus()
+    fireEvent.keyDown(buttons[0], { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(buttons[1])
   })
 
   it('answers the login question with the post-reform answer (web = email, Mini Program = WeChat)', () => {
@@ -222,7 +227,7 @@ describe('language switching', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: /English/ }))
     expect(
       screen.getByRole('heading', {
-        name: 'Snap one receipt — your fridge and ledger are done.',
+        name: 'One receipt. Update your fridge and spending ledger.',
       }),
     ).toBeTruthy()
     expect(screen.queryByText('What families say')).toBeNull()
@@ -240,9 +245,7 @@ describe('language switching', () => {
     fireEvent.click(triggers[0] as HTMLElement)
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Tiếng Việt/ }))
     expect(
-      screen.getByText(
-        'Chụp một tờ hoá đơn, tủ lạnh và sổ chi tiêu đều đã ghi xong.',
-      ),
+      screen.getByRole('heading', { name: 'Một tờ hóa đơn. Cập nhật tủ lạnh và sổ chi tiêu.' }),
     ).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Tủ lạnh thông minh' })).toBeTruthy()
   })
