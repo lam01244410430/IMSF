@@ -194,6 +194,10 @@ export async function refreshAccessToken(): Promise<string> {
     }
     const access = (res.data as { access_token?: string } | null)?.access_token
     if (!access) throw new ApiError(401, apiErrorToZh(401))
+    // Logout/login khác có thể xảy ra trong lúc refresh đang chờ network.
+    // Không được ghi access token mới nếu refresh token khởi tạo request
+    // không còn là credential hiện tại — nếu không logout bị undo trên máy.
+    if (getRefreshToken() !== rt) throw new ApiError(401, apiErrorToZh(401))
     setAccessToken(access)
     return access
   })()
