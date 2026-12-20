@@ -75,6 +75,7 @@ function ShoppingItemRow({
           <span>{t['shopping.unit']}</span>
           <input
             value={unit}
+            maxLength={20}
             disabled={disabled}
             onChange={(event) => setUnit(event.target.value)}
           />
@@ -162,12 +163,32 @@ export function ShoppingPage() {
     )
   }
 
-  function parseAmount(raw: string): number | null | undefined {
+  function parseAmount(raw: string):
+    | { amount: number | null; error: null }
+    | { amount: null; error: 'invalid' | 'scale' } {
     const trimmed = raw.trim()
-    if (!trimmed) return null
-    const amount = Number(trimmed)
-    if (!Number.isFinite(amount) || amount <= 0) return undefined
-    return amount
+    if (!trimmed) return { amount: null, error: null }
+    const normalized = trimmed
+    if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalized)) {
+      return { amount: null, error: 'invalid' }
+    }
+    const amount = Number(normalized)
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return { amount: null, error: 'invalid' }
+    }
+    const fraction = normalized.split('.')[1] ?? ''
+    if (fraction.length > 2) return { amount: null, error: 'scale' }
+    return { amount, error: null }
+  }
+
+  function amountErrorKey(error: 'invalid' | 'scale') {
+    return error === 'scale'
+      ? t['shopping.amountScaleInvalid']
+      : t['shopping.amountInvalid']
+  }
+
+  function unitIsValid(unit: string): boolean {
+    return unit.length <= 20
   }
 
   async function runAction(action: () => Promise<void>) {
@@ -198,17 +219,21 @@ export function ShoppingPage() {
       setActionError(t['shopping.nameRequired'])
       return
     }
-    const amount = parseAmount(newAmount)
-    if (amount === undefined) {
-      setActionError(t['shopping.amountInvalid'])
+    const parsedAmount = parseAmount(newAmount)
+    if (parsedAmount.error) {
+      setActionError(amountErrorKey(parsedAmount.error))
       return
     }
     const unit = newUnit.trim()
+    if (!unitIsValid(unit)) {
+      setActionError(t['shopping.unitInvalid'])
+      return
+    }
     void runAction(async () => {
       const body: { raw_name: string; amount?: number; unit?: string } = {
         raw_name: rawName,
       }
-      if (amount !== null) body.amount = amount
+      if (parsedAmount.amount !== null) body.amount = parsedAmount.amount
       if (unit) body.unit = unit
       const created = await addShoppingListItem(openList.id, body)
       setLists((current) =>
@@ -240,14 +265,18 @@ export function ShoppingPage() {
     unitInput: string,
   ) {
     if (!openList) return
-    const amount = parseAmount(amountInput)
-    if (amount === undefined) {
-      setActionError(t['shopping.amountInvalid'])
+    const parsedAmount = parseAmount(amountInput)
+    if (parsedAmount.error) {
+      setActionError(amountErrorKey(parsedAmount.error))
       return
     }
     const unit = unitInput.trim()
+    if (!unitIsValid(unit)) {
+      setActionError(t['shopping.unitInvalid'])
+      return
+    }
     const patch: ShoppingListItemPatchInput = {}
-    if (amount !== item.amount) patch.amount = amount
+    if (parsedAmount.amount !== item.amount) patch.amount = parsedAmount.amount
     if (unit !== (item.unit ?? '')) patch.unit = unit || null
     if (Object.keys(patch).length === 0) return
     void runAction(async () => {
@@ -359,6 +388,7 @@ export function ShoppingPage() {
               <span>{t['shopping.unit']}</span>
               <input
                 value={newUnit}
+                maxLength={20}
                 disabled={busy}
                 onChange={(event) => setNewUnit(event.target.value)}
               />

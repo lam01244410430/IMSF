@@ -231,6 +231,53 @@ describe('ShoppingPage', () => {
     ).toBe(false)
   })
 
+  it('rejects amounts with more than two decimal places before the API', async () => {
+    mockBase(fetchMock, [shoppingList()])
+    renderPage()
+    await screen.findByRole('checkbox', { name: '鸡蛋' })
+    const form = document.querySelector('.shopping-add-form') as HTMLElement
+    const fields = within(form)
+    fireEvent.change(fields.getByLabelText('名称'), {
+      target: { value: '牛奶' },
+    })
+    fireEvent.change(fields.getByLabelText('数量'), {
+      target: { value: '0.001' },
+    })
+    fireEvent.click(fields.getByRole('button', { name: '添加' }))
+
+    expect(await screen.findByText('数量最多保留两位小数。')).toBeDefined()
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]: [string, RequestInit?]) =>
+          url === '/api/v2/shopping-lists/list-1/items' &&
+          init?.method === 'POST',
+      ),
+    ).toBe(false)
+  })
+
+  it('rejects units over the backend 20 character limit before the API', async () => {
+    mockBase(fetchMock, [shoppingList()])
+    renderPage()
+    await screen.findByRole('checkbox', { name: '鸡蛋' })
+    const form = document.querySelector('.shopping-add-form') as HTMLElement
+    const fields = within(form)
+    fireEvent.change(fields.getByLabelText('名称'), {
+      target: { value: '牛奶' },
+    })
+    const unitInput = fields.getByLabelText('单位')
+    fireEvent.change(unitInput, { target: { value: 'x'.repeat(21) } })
+    fireEvent.click(fields.getByRole('button', { name: '添加' }))
+
+    expect(await screen.findByText('单位最多 20 个字符。')).toBeDefined()
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]: [string, RequestInit?]) =>
+          url === '/api/v2/shopping-lists/list-1/items' &&
+          init?.method === 'POST',
+      ),
+    ).toBe(false)
+  })
+
   it('saves amount/unit edits and can clear both with explicit null', async () => {
     const updated = item({ amount: null, unit: null })
     mockBase(fetchMock, [shoppingList()])

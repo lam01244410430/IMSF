@@ -208,6 +208,24 @@ class ShoppingListItemCreate(BaseModel):
     master_ingredient_id: uuid.UUID | None = None
 
 
+def _validate_item_amount(amount: Decimal | None) -> None:
+    if amount is None:
+        return
+    if not amount.is_finite() or amount <= 0:
+        raise HTTPException(status_code=400,
+                            detail="amount must be > 0")
+    if amount != amount.quantize(Decimal("0.01")):
+        raise HTTPException(
+            status_code=400,
+            detail="amount must have at most 2 decimal places")
+
+
+def _validate_item_unit(unit: str | None) -> None:
+    if unit is not None and len(unit) > 20:
+        raise HTTPException(status_code=400,
+                            detail="unit must be at most 20 characters")
+
+
 class ShoppingListItemPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -355,9 +373,8 @@ def add_shopping_list_item(list_id: uuid.UUID,
         if not body.raw_name.strip():
             raise HTTPException(status_code=400,
                                 detail="raw_name is required")
-        if body.amount is not None and body.amount <= 0:
-            raise HTTPException(status_code=400,
-                                detail="amount must be > 0")
+        _validate_item_amount(body.amount)
+        _validate_item_unit(body.unit)
         if body.master_ingredient_id is not None:
             exists = conn.execute(
                 text("SELECT 1 FROM master_ingredients WHERE id=:mid"),
@@ -396,9 +413,10 @@ def patch_shopping_list_item(list_id: uuid.UUID,
         if not fields:
             raise HTTPException(status_code=400,
                                 detail="Nothing to update")
-        if body.amount is not None and body.amount <= 0:
-            raise HTTPException(status_code=400,
-                                detail="amount must be > 0")
+        if "amount" in fields:
+            _validate_item_amount(body.amount)
+        if "unit" in fields:
+            _validate_item_unit(body.unit)
         sets: list[str] = []
         params: dict = {"iid": item_id}
         if "checked" in fields:

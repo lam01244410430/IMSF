@@ -552,6 +552,39 @@ def test_shopping_list_403_other_household(db_engine):
                       headers=SERVICE_HEADERS).status_code == 200
 
 
+def test_shopping_list_item_write_validation(db_engine):
+    hid = mk_household()
+    r = client.post("/api/v2/shopping-lists", json={"household_id": hid},
+                    headers=SERVICE_HEADERS)
+    lid = r.json()["id"]
+
+    # Numeric(10, 2) must never silently round a positive amount to zero.
+    r = client.post(f"/api/v2/shopping-lists/{lid}/items",
+                    json={"raw_name": "Muối", "amount": 0.001},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+    assert "2 decimal places" in r.json()["detail"]
+    # Two decimals are accepted exactly.
+    r = client.post(f"/api/v2/shopping-lists/{lid}/items",
+                    json={"raw_name": "Muối", "amount": 0.01},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 201, r.text
+    item_id = r.json()["id"]
+    assert r.json()["amount"] == 0.01
+    # Same scale rule on PATCH, and varchar(20) is validated as a clean
+    # 400 rather than surfacing as a database error.
+    r = client.patch(f"/api/v2/shopping-lists/{lid}/items/{item_id}",
+                     json={"amount": 0.005}, headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+    r = client.post(f"/api/v2/shopping-lists/{lid}/items",
+                    json={"raw_name": "Gạo", "unit": "x" * 21},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+    r = client.patch(f"/api/v2/shopping-lists/{lid}/items/{item_id}",
+                     json={"unit": "x" * 21}, headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+
+
 def test_shopping_list_patch_delete_and_items(db_engine):
     hid = mk_household()
     r = client.post("/api/v2/shopping-lists", json={"household_id": hid},
