@@ -7,8 +7,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import RecipeDetailPage from './index'
-import { taroMock } from '../../test/taroMock'
-import { useSessionStore } from '../../store/session'
+import { taroMock, __resetTaroStorage } from '../../test/taroMock'
+import { STORAGE_KEYS } from '../../services/auth'
 import {
   getRecipe,
   likeRecipe,
@@ -84,17 +84,13 @@ beforeEach(() => {
   mockUnlike.mockResolvedValue({ id: 'r-1', likes_count: 8, liked: false })
   mockSave.mockResolvedValue({ id: 'r-1', saved: true })
   mockUnsave.mockResolvedValue({ id: 'r-1', saved: false })
-  useSessionStore.setState({
-    isLoggedIn: true,
-    user: { id: 'u-2' },
-    households: [],
-    currentHouseholdId: null,
-  })
+  __resetTaroStorage()
+  taroMock.setStorageSync(STORAGE_KEYS.access, 'access-valid')
 })
 
 afterEach(() => {
   cleanup()
-  useSessionStore.getState().clearSession()
+  __resetTaroStorage()
 })
 
 describe('Recipe detail page', () => {
@@ -111,12 +107,20 @@ describe('Recipe detail page', () => {
   })
 
   it('user chưa login thấy CTA login thay vì action like/save', async () => {
-    useSessionStore.setState({ isLoggedIn: false, user: null, households: [], currentHouseholdId: null })
+    taroMock.removeStorageSync(STORAGE_KEYS.access)
     renderDetail()
     expect(await screen.findByText('登录后可点赞和收藏')).toBeTruthy()
     expect(screen.getByText('去登录')).toBeTruthy()
     expect(screen.queryByText('点赞')).toBeNull()
     expect(screen.queryByText('收藏')).toBeNull()
+  })
+
+
+  it('cold launch còn token trong storage vẫn hiện action dù session store chưa bootstrap', async () => {
+    renderDetail()
+    expect(await screen.findByLabelText('点赞 番茄炒蛋')).toBeTruthy()
+    expect(screen.getByLabelText('收藏 番茄炒蛋')).toBeTruthy()
+    expect(screen.queryByText('登录后可点赞和收藏')).toBeNull()
   })
 
   it('bấm 点赞 gọi like endpoint và cập nhật count/state ngay', async () => {

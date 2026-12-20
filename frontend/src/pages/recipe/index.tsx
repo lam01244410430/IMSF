@@ -3,7 +3,7 @@
  * like/save là hai action auth-aware duy nhất.
  */
 import { Image, Text, View } from '@tarojs/components'
-import { useRouter } from '@tarojs/taro'
+import { useDidShow, useRouter } from '@tarojs/taro'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import PageHeader from '../../components/PageHeader/PageHeader'
@@ -15,6 +15,7 @@ import { showToast } from '../../ui/primitives/Toast'
 import { tokens } from '../../ui/tokens'
 import { goBackOrRecipes, goLogin } from '../../config/routes'
 import { ApiError } from '../../services/errors'
+import { isLoggedIn as hasStoredAccessToken } from '../../services/auth'
 import {
   getRecipe,
   ingredientText,
@@ -27,7 +28,6 @@ import {
   unsaveRecipe,
   type RecipeDetail,
 } from '../../services/recipes'
-import { useSessionStore } from '../../store/session'
 
 function actionErrorMessage(error: unknown): string {
   return error instanceof ApiError ? error.messageZh : '操作失败，请稍后重试'
@@ -67,12 +67,20 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export default function RecipeDetailPage() {
   const { params } = useRouter()
   const id = typeof params.id === 'string' ? params.id : ''
-  const isLoggedIn = useSessionStore((s) => s.isLoggedIn)
+  const [isLoggedIn, setIsLoggedIn] = useState(() => hasStoredAccessToken())
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: ['recipe', id],
     queryFn: () => getRecipe(id),
     enabled: Boolean(id),
+  })
+
+  useDidShow(() => {
+    // Session store không bootstrap sau cold launch; quyền action của trang
+    // public này phụ thuộc token thật trong storage. Khi quay lại từ login,
+    // đọc lại token và refetch để backend trả liked/saved của user mới.
+    setIsLoggedIn(hasStoredAccessToken())
+    void query.refetch()
   })
 
   const likeMutation = useMutation({
