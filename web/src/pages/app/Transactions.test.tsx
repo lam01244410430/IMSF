@@ -131,6 +131,26 @@ describe('TransactionsPage', () => {
     expect(wrap?.querySelector('table.tx-table')).not.toBeNull()
   })
 
+  it('wraps Tab and Shift+Tab in the edit dialog and restores focus on Escape', async () => {
+    renderPage()
+    const edit = await screen.findByRole('button', { name: '编辑' })
+    edit.focus()
+    fireEvent.click(edit)
+
+    const dialog = within(screen.getByRole('dialog', { name: '编辑记账' }))
+    const amount = dialog.getByRole('textbox', { name: '金额' })
+    const save = dialog.getByRole('button', { name: '保存' })
+    expect(document.activeElement).toBe(amount)
+    expect(fireEvent.keyDown(amount, { key: 'Tab' })).toBe(true)
+    save.focus()
+    expect(fireEvent.keyDown(save, { key: 'Tab' })).toBe(false)
+    expect(document.activeElement).toBe(amount)
+    expect(fireEvent.keyDown(amount, { key: 'Tab', shiftKey: true })).toBe(false)
+    expect(document.activeElement).toBe(save)
+    fireEvent.keyDown(save, { key: 'Escape' })
+    await waitFor(() => expect(document.activeElement).toBe(edit))
+  })
+
   it('form validation rejects bad amounts before any POST', async () => {
     renderPage()
     await screen.findByText('¥100')
