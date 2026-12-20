@@ -4,7 +4,7 @@
  */
 import { Image, Text, View } from '@tarojs/components'
 import { useDidShow, useRouter } from '@tarojs/taro'
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import PageHeader from '../../components/PageHeader/PageHeader'
 import OfflineBanner from '../../components/OfflineBanner/OfflineBanner'
@@ -67,7 +67,11 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export default function RecipeDetailPage() {
   const { params } = useRouter()
   const id = typeof params.id === 'string' ? params.id : ''
-  const [isLoggedIn, setIsLoggedIn] = useState(() => hasStoredAccessToken())
+  const [, refreshSessionState] = useReducer((version: number) => version + 1, 0)
+  // Đọc trực tiếp mỗi render: publicGet có thể clear credential trong chính
+  // query này, nên state snapshot lúc mount sẽ hiển thị action chết sau khi
+  // session đã hết hạn. Reducer chỉ force render khi quay lại từ login.
+  const isLoggedIn = hasStoredAccessToken()
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: ['recipe', id],
@@ -78,8 +82,8 @@ export default function RecipeDetailPage() {
   useDidShow(() => {
     // Session store không bootstrap sau cold launch; quyền action của trang
     // public này phụ thuộc token thật trong storage. Khi quay lại từ login,
-    // đọc lại token và refetch để backend trả liked/saved của user mới.
-    setIsLoggedIn(hasStoredAccessToken())
+    // force render + refetch để backend trả liked/saved của user mới.
+    refreshSessionState()
     void query.refetch()
   })
 

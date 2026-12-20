@@ -123,6 +123,18 @@ describe('Recipe detail page', () => {
     expect(screen.queryByText('登录后可点赞和收藏')).toBeNull()
   })
 
+
+  it('publicGet clear credential trong lúc load thì detail đổi sang login prompt, không hiện action chết', async () => {
+    mockGet.mockImplementation(async () => {
+      taroMock.removeStorageSync(STORAGE_KEYS.access)
+      return detail
+    })
+    renderDetail()
+    expect(await screen.findByText('登录后可点赞和收藏')).toBeTruthy()
+    expect(screen.queryByLabelText('点赞 番茄炒蛋')).toBeNull()
+    expect(screen.queryByLabelText('收藏 番茄炒蛋')).toBeNull()
+  })
+
   it('bấm 点赞 gọi like endpoint và cập nhật count/state ngay', async () => {
     renderDetail()
     await screen.findByText('番茄炒蛋')
