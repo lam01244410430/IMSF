@@ -3,6 +3,8 @@
  * List/detail public; khi có access token request wrapper tự gắn auth để
  * backend trả `liked`/`saved` thật. Actions like/save là idempotent POST.
  */
+import { clearTokens, ensureFreshAccessToken, getAccessToken } from './auth'
+import { ApiError } from './errors'
 import { request } from './http'
 
 export interface RecipeAuthor {
@@ -68,6 +70,27 @@ export interface SaveResponse {
   saved: boolean
 }
 
+async function publicGet<T>(path: string): Promise<T> {
+  if (!getAccessToken()) return request<T>(path, { auth: false })
+  try {
+    // optional_auth trên backend degrade token hết hạn thành anonymous thay
+    // vì 401, nên request wrapper không có cơ hội refresh sau response. Giống
+    // web client, public recipes phải refresh chủ động trước khi đọc để
+    // liked/saved không bị rơi về false/undefined.
+    await ensureFreshAccessToken()
+  } catch (err) {
+    // Refresh token hết hạn/không hợp lệ: session đã chết, đọc public như
+    // anonymous thay vì gửi access token cũ khiến backend nuốt trạng thái
+    // reaction. Lỗi mạng vẫn fail để không hiển thị nhầm reaction cũ.
+    if (err instanceof ApiError && err.status !== 0) {
+      clearTokens()
+      return request<T>(path, { auth: false })
+    }
+    throw err
+  }
+  return request<T>(path)
+}
+
 export function listRecipes(opts?: {
   ingredient?: string
   author?: string
@@ -80,11 +103,11 @@ export function listRecipes(opts?: {
   })
   if (opts?.ingredient) q.set('ingredient', opts.ingredient)
   if (opts?.author) q.set('author', opts.author)
-  return request<RecipeListResponse>(`/recipes?${q.toString()}`)
+  return publicGet<RecipeListResponse>(`/recipes?${q.toString()}`)
 }
 
 export function getRecipe(id: string): Promise<RecipeDetail> {
-  return request<RecipeDetail>(`/recipes/${encodeURIComponent(id)}`)
+  return publicGet<RecipeDetail>(`/recipes/${encodeURIComponent(id)}`)
 }
 
 export function likeRecipe(id: string): Promise<LikeResponse> {

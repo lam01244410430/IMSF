@@ -18,6 +18,12 @@ import {
   unsaveRecipe,
 } from './recipes'
 
+
+function unsignedJwt(expSeconds: number): string {
+  const encode = (value: object) => btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({ exp: expSeconds })}.signature`
+}
+
 beforeEach(() => {
   __resetTaroStorage()
   vi.clearAllMocks()
@@ -40,6 +46,38 @@ describe('recipes API paths', () => {
     await getRecipe('ga nuong')
     const call = taroMock.request.mock.calls[0][0] as { url: string }
     expect(call.url).toContain('/api/v2/recipes/ga%20nuong')
+  })
+
+
+  it('access token hết hạn nhưng refresh còn hạn: refresh trước rồi public detail gửi token mới', async () => {
+    taroMock.setStorageSync(STORAGE_KEYS.access, unsignedJwt(Math.floor(Date.now() / 1000) - 10))
+    taroMock.setStorageSync(STORAGE_KEYS.refresh, 'refresh-valid')
+    const urls: string[] = []
+    taroMock.request.mockImplementation((opts: { url: string }) => {
+      urls.push(opts.url)
+      if (opts.url.includes('/auth/refresh')) {
+        return Promise.resolve({ statusCode: 200, data: { access_token: 'access-new' } })
+      }
+      return Promise.resolve({ statusCode: 200, data: { id: 'r-1' } })
+    })
+    await getRecipe('r-1')
+    expect(urls[0]).toContain('/api/v2/auth/refresh')
+    expect(urls[1]).toContain('/api/v2/recipes/r-1')
+    const recipeCall = taroMock.request.mock.calls[1][0] as { header: Record<string, string> }
+    expect(recipeCall.header.Authorization).toBe('Bearer access-new')
+  })
+
+  it('refresh token chết: public detail fallback anonymous thay vì gửi access token cũ', async () => {
+    taroMock.setStorageSync(STORAGE_KEYS.access, unsignedJwt(Math.floor(Date.now() / 1000) - 10))
+    taroMock.setStorageSync(STORAGE_KEYS.refresh, 'refresh-dead')
+    taroMock.request.mockImplementation((opts: { url: string }) => {
+      if (opts.url.includes('/auth/refresh')) return Promise.resolve({ statusCode: 401, data: {} })
+      return Promise.resolve({ statusCode: 200, data: { id: 'r-1' } })
+    })
+    await getRecipe('r-1')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.access)).toBe('')
+    const recipeCall = taroMock.request.mock.calls[1][0] as { header: Record<string, string> }
+    expect(recipeCall.header.Authorization).toBeUndefined()
   })
 
   it('like/unlike/save/unsave đều là POST đúng endpoint, không body', async () => {
