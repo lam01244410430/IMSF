@@ -185,8 +185,14 @@ export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
       const res = await confirmReceipt(
         detail.id,
         payload,
-        currentDetail.lines.map((line) => line.id),
+        useReviewDraftStore.getState().baseLineIds,
       )
+      // Response 200 là revision baseline mới cho lần confirm tiếp theo.
+      // Không lấy từ refetch: refetch có thể mới hơn draft đang mở và làm
+      // concurrency guard mất tác dụng.
+      useReviewDraftStore.setState({
+        baseLineIds: res.lines.map((line) => line.id),
+      })
       // HTTP 200 nghĩa là các dòng đã xóa trong payload đã được backend ghi;
       // snapshot undo trước-submit giờ chứa id không còn tồn tại.
       useReviewDraftStore.getState().dismissRemoved()

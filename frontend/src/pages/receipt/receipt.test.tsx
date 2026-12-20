@@ -254,6 +254,54 @@ describe('Screen 03 — Needs Review', () => {
     })
   })
 
+  it('keeps the draft baseline line ids after a refetch while editing', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    confirmStatus = 409
+    confirmErrorData = {
+      detail: 'receipt lines changed since this review draft was opened; refresh and retry',
+    }
+    renderPage()
+    expect(await screen.findByText('确认并入库')).toBeTruthy()
+
+    const concurrentLines = [
+      ...detail({ status: 'needs_review' }).lines,
+      line({
+        id: 'l-concurrent',
+        line_no: 3,
+        raw_name: '鲜鸡蛋 10枚',
+        quantity: 1,
+        unit: '盒',
+        price: 1,
+        canonical_ingredient_id: null,
+        canonical_name: null,
+      }),
+    ]
+    currentDetail = detail({ status: 'needs_review', lines: concurrentLines })
+    fireEvent.click(screen.getByText('确认并入库'))
+    await waitFor(() => {
+      expect(useUiStore.getState().toasts.at(-1)?.message)
+        .toBe('明细已在其他页面或会话中更新，请刷新后再试')
+    })
+    await waitFor(() => {
+      const detailCalls = vi.mocked(taroMock.request).mock.calls
+        .filter((c) => !String((c[0] as { url?: string }).url ?? '').includes('/confirm'))
+      expect(detailCalls.length).toBeGreaterThan(1)
+    })
+
+    confirmStatus = 200
+    confirmResponse = detail({ status: 'needs_review' })
+    fireEvent.click(screen.getByText('确认并入库'))
+    await waitFor(() => {
+      const confirms = vi.mocked(taroMock.request).mock.calls
+        .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/confirm'))
+      expect(confirms.length).toBe(2)
+    })
+    const confirms = vi.mocked(taroMock.request).mock.calls
+      .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/confirm'))
+      .map((c) => c[0] as { data?: { base_line_ids?: string[] } })
+    expect(confirms[1]?.data?.base_line_ids).toEqual(['l-1', 'l-2'])
+  })
+
   it('adopts returned ids for added lines before a second confirm', async () => {
     currentDetail = detail({ status: 'needs_review' })
     const added = line({

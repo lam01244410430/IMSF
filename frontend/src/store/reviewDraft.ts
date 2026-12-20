@@ -72,6 +72,8 @@ export function draftLineTotal(draft: ReviewLineDraft): number {
 interface ReviewDraftState {
   receiptId: string | null
   lines: ReviewLineDraft[]
+  /** Line-set server mà draft hiện tại bắt đầu từ đó; không đổi khi refetch. */
+  baseLineIds: string[]
   /** Dòng vừa xóa (để undo trong 5s, §5.3). */
   lastRemoved: { draft: ReviewLineDraft; index: number } | null
   init: (receiptId: string, lines: ReceiptLine[]) => void
@@ -87,9 +89,15 @@ interface ReviewDraftState {
 export const useReviewDraftStore = create<ReviewDraftState>()((set, get) => ({
   receiptId: null,
   lines: [],
+  baseLineIds: [],
   lastRemoved: null,
   init: (receiptId, lines) =>
-    set({ receiptId, lines: lines.map(draftFromLine), lastRemoved: null }),
+    set({
+      receiptId,
+      lines: lines.map(draftFromLine),
+      baseLineIds: lines.map((line) => line.id),
+      lastRemoved: null,
+    }),
   updateLine: (clientKey, patch) =>
     set((s) => ({
       lines: s.lines.map((l) => {
@@ -122,7 +130,7 @@ export const useReviewDraftStore = create<ReviewDraftState>()((set, get) => ({
     set({ lines: next, lastRemoved: null })
   },
   dismissRemoved: () => set({ lastRemoved: null }),
-  clear: () => set({ receiptId: null, lines: [], lastRemoved: null }),
+  clear: () => set({ receiptId: null, lines: [], baseLineIds: [], lastRemoved: null }),
 }))
 
 /** Tổng tiểu kế hiện tại của toàn bộ draft (live summary bar, §5.3). */
