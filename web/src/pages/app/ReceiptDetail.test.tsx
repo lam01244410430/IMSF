@@ -74,15 +74,22 @@ describe('ReceiptDetailPage review editing', () => {
     base_line_ids?: string[]
   }>
   let confirmResponse: ReceiptDetailType
+  let confirmStatus: number
+  let confirmErrorBody: unknown
   let initialDetail: ReceiptDetailType
 
   beforeEach(() => {
     confirmBodies = []
     confirmResponse = detail({ status: 'completed', inventory_created: 2 })
+    confirmStatus = 200
+    confirmErrorBody = null
     initialDetail = detail()
     fetchMock = vi.fn((url: string, init?: RequestInit) => {
       if (url.includes('/confirm')) {
         confirmBodies.push(JSON.parse(String(init?.body)))
+        if (confirmStatus !== 200) {
+          return Promise.resolve(jsonResponse(confirmErrorBody, confirmStatus))
+        }
         return Promise.resolve(jsonResponse(confirmResponse))
       }
       if (url.includes('/api/v2/receipts/r-1')) {
@@ -168,6 +175,20 @@ describe('ReceiptDetailPage review editing', () => {
     await waitFor(() => expect(confirmBodies).toHaveLength(1))
     expect(confirmBodies[0].lines).toHaveLength(1)
     expect(confirmBodies[0].lines[0].line_id).toBe('l-2')
+  })
+
+  it('shows a stale-line-set message for concurrency 409s', async () => {
+    initialDetail = detail({ lines: [{ ...LINE, price: 100 }] })
+    confirmStatus = 409
+    confirmErrorBody = {
+      detail: 'receipt lines changed since this review draft was opened; refresh and retry',
+    }
+    renderPage()
+    expect(await screen.findByText('大米 5kg')).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
+    expect(await screen.findByText('明细已在其他页面或会话中更新，请刷新后再试。')).toBeDefined()
+    expect(screen.queryByText('这张小票已不在待核对状态，请刷新后查看。')).toBeNull()
   })
 
   it('adopts the returned id for an added line before a second confirm', async () => {

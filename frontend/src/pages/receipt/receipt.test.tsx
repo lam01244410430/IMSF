@@ -87,6 +87,7 @@ function renderPage() {
 let currentDetail: ReceiptDetailType
 let confirmResponse: ReceiptDetailType | null = null
 let confirmStatus = 200
+let confirmErrorData: unknown = null
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -96,10 +97,14 @@ beforeEach(() => {
   useUiStore.setState({ toasts: [] })
   confirmResponse = null
   confirmStatus = 200
+  confirmErrorData = null
   vi.mocked(taroMock.request).mockImplementation(async (opts: unknown) => {
     const url = (opts as { url?: string }).url ?? ''
     if (url.includes('/confirm')) {
-      return { statusCode: confirmStatus, data: confirmResponse ?? currentDetail }
+      return {
+        statusCode: confirmStatus,
+        data: confirmStatus >= 400 ? confirmErrorData : confirmResponse ?? currentDetail,
+      }
     }
     return { statusCode: 200, data: currentDetail }
   })
@@ -231,6 +236,21 @@ describe('Screen 03 — Needs Review', () => {
     })
     await waitFor(() => {
       expect(useUiStore.getState().toasts.at(-1)?.message).toBe('小票状态已更新，请查看最新结果')
+    })
+  })
+
+  it('shows the stale-line-set message for concurrency 409s', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    confirmStatus = 409
+    confirmErrorData = {
+      detail: 'receipt lines changed since this review draft was opened; refresh and retry',
+    }
+    renderPage()
+    expect(await screen.findByText('确认并入库')).toBeTruthy()
+    fireEvent.click(screen.getByText('确认并入库'))
+    await waitFor(() => {
+      expect(useUiStore.getState().toasts.at(-1)?.message)
+        .toBe('明细已在其他页面或会话中更新，请刷新后再试')
     })
   })
 

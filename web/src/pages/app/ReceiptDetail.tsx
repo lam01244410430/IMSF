@@ -205,7 +205,12 @@ export function ReceiptDetailPage() {
     } catch (err) {
       const status = (err as Error & { status?: number }).status
       if (status === 409) {
-        setConfirmError('这张小票已不在待核对状态，请刷新后查看。')
+        const message = err instanceof Error ? err.message : ''
+        setConfirmError(
+          message.includes('receipt lines changed')
+            ? '明细已在其他页面或会话中更新，请刷新后再试。'
+            : '这张小票已不在待核对状态，请刷新后查看。',
+        )
       } else if (status === 422) {
         setConfirmError('提交被拒绝，请检查各行的数量、单位与金额。')
       } else {

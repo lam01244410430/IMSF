@@ -204,7 +204,15 @@ export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         refetch()
-        showToast('小票状态已更新，请查看最新结果', 'info')
+        const serverDetail = (e.data as { detail?: unknown } | undefined)?.detail
+        const staleLines = typeof serverDetail === 'string'
+          && serverDetail.includes('receipt lines changed')
+        showToast(
+          staleLines
+            ? '明细已在其他页面或会话中更新，请刷新后再试'
+            : '小票状态已更新，请查看最新结果',
+          'info',
+        )
       } else if (e instanceof ApiError && e.status === 422) {
         const mapped = map422Errors(e, lines)
         if (mapped.count > 0) {
