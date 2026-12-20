@@ -163,6 +163,16 @@ describe('Screen 03 — Needs Review', () => {
     expect(screen.queryByText('重新识别')).toBeNull()
   })
 
+  it('keeps the canonical-name input open while typing a full name', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    renderPage()
+    fireEvent.click(await screen.findByText('未匹配'))
+    fireEvent.change(screen.getByLabelText('标准名称'), { target: { value: '鸡' } })
+    expect(screen.getByLabelText('标准名称')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('标准名称'), { target: { value: '鸡蛋' } })
+    expect(useReviewDraftStore.getState().lines[1]?.canonicalName).toBe('鸡蛋')
+  })
+
   it('confirms with line totals (not unit prices) and shows the success panel', async () => {
     currentDetail = detail({ status: 'needs_review' })
     confirmResponse = detail({ status: 'completed', inventory_created: 2 })
