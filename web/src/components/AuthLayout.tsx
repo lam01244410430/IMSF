@@ -5,7 +5,7 @@
  * button on web (reform plan §7.8).
  */
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import logoUrl from '../assets/logo.svg'
 import logoDarkUrl from '../assets/logo-dark.svg'
 import { useTheme } from '../lib/theme'

@@ -3,7 +3,7 @@
  * honestly say the content is still being written — no legal text is
  * fabricated, and no contact address is invented.
  */
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { useLanguage } from '../lib/i18n'
 import { AuthLayout } from '../components/AuthLayout'
 

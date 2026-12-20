@@ -16,7 +16,7 @@ import {
   waitFor,
 } from '@testing-library/react'
 import type { ReactElement } from 'react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router'
 import { LoginPage } from './Login'
 import { LanguageProvider } from '../lib/LanguageProvider'
 

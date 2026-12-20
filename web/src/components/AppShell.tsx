@@ -1,4 +1,4 @@
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useNavigate } from 'react-router'
 import { getStoredHouseholdName } from '../lib/auth'
 import { Icon, type IconName } from './Icon'
 import { AccountMenu } from './AccountMenu'

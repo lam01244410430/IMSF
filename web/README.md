@@ -7,7 +7,7 @@ app in `frontend/` stays for the WeChat Mini Program only.
 ## Stack (pinned exact)
 
 - vite 8.3.8, @vitejs/plugin-react 6.3.0, react + react-dom 18.3.1,
-  typescript 5.9.3, react-router-dom 6.30.6
+  typescript 5.9.3, react-router 7.18.8
 - tailwindcss 4.3.0, @tailwindcss/vite 4.3.0, daisyui 5.8.2
 - vitest 5.1.1 + jsdom + @testing-library/react (tests)
 

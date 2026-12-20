@@ -2,7 +2,7 @@
  * Admin Users tests — search / filters / pagination (contract §2 #3).
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminUsersPage } from './Users'
 

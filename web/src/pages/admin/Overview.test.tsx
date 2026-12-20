@@ -4,7 +4,7 @@
  * AdminShell.test.tsx); fetch is stubbed per the contract shapes.
  */
 import { cleanup, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminOverviewPage } from './Overview'
 

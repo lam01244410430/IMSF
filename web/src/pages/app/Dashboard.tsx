@@ -38,7 +38,7 @@ import { useAutoAnimate } from '@formkit/auto-animate/react'
 import { domMax, useInView, useReducedMotion } from 'motion/react'
 import * as m from 'motion/react-m'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import {
   consumeFridgeItem,
   extendFridgeItem,

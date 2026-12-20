@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Marquee } from '../components/magic-ui/Marquee'
 import { useLanguage } from '../lib/i18n'
 import { fetchRecipes, type RecipeListItem } from '../lib/recipes'

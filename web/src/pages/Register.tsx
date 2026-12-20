@@ -10,7 +10,7 @@
  * client stored them), so registration auto-logs-in → /app.
  */
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { registerWithEmail } from '../lib/auth'
 import {
   classifyAuthError,
