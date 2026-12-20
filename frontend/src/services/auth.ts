@@ -110,11 +110,11 @@ export function setAccessToken(accessToken: string): void {
   storageSet(STORAGE_KEYS.access, accessToken)
 }
 
-/** Xóa auth state cục bộ (refresh fail/account disabled → màn login, §8.4). */
+/** Xóa cả hai token (refresh fail → màn login, §8.4). Giữ household đã chọn
+ * cho cùng user đăng nhập lại; membership được validate trong setSession. */
 export function clearTokens(): void {
   storageRemove(STORAGE_KEYS.access)
   storageRemove(STORAGE_KEYS.refresh)
-  storageRemove(STORAGE_KEYS.household)
 }
 
 export function logout(): void {

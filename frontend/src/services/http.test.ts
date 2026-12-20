@@ -71,9 +71,10 @@ describe('request — 401 + refresh single-flight', () => {
     expect(taroMock.getStorageSync(STORAGE_KEYS.access)).toBe('access-new')
   })
 
-  it('refresh fail → xóa cả hai token + gọi session-expired handler đúng 1 lần', async () => {
+  it('refresh fail → xóa token nhưng giữ household đã chọn cho cùng user đăng nhập lại', async () => {
     const handler = vi.fn()
     setSessionExpiredHandler(handler)
+    taroMock.setStorageSync(STORAGE_KEYS.household, 'h-selected')
     taroMock.request.mockImplementation((opts: { url: string }) => {
       if (opts.url.includes('/auth/refresh')) return Promise.resolve(mockOk({ detail: 'bad' }, 401))
       return Promise.resolve(mockOk({ detail: 'expired' }, 401))
@@ -81,6 +82,7 @@ describe('request — 401 + refresh single-flight', () => {
     await expect(request('/receipts/1')).rejects.toBeInstanceOf(ApiError)
     expect(taroMock.getStorageSync(STORAGE_KEYS.access)).toBe('')
     expect(taroMock.getStorageSync(STORAGE_KEYS.refresh)).toBe('')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('h-selected')
     expect(handler).toHaveBeenCalledTimes(1)
   })
 

@@ -14,7 +14,13 @@
 import Taro from '@tarojs/taro'
 import { apiUrl } from '../config/env'
 import { ApiError, apiErrorToZh } from './errors'
-import { clearTokens, getAccessToken, notifySessionExpired, refreshAccessToken } from './auth'
+import {
+  clearStoredHouseholdId,
+  clearTokens,
+  getAccessToken,
+  notifySessionExpired,
+  refreshAccessToken,
+} from './auth'
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
@@ -84,6 +90,9 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     } catch (err) {
       if (isAccountDisabledError(err)) {
         clearTokens()
+        // Account disabled là security event: không giữ household identifier
+        // trên máy để session kế tiếp lỡ query household cũ trước khi login.
+        clearStoredHouseholdId()
         notifySessionExpired()
         throw err
       }
