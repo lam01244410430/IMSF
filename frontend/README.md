@@ -177,15 +177,21 @@ xóa dòng bị bỏ khỏi payload và nhận `canonical_name` để map master
   lần đầu >300ms; empty state + 立即拍照; chưa login → card「请先登录」+
   去登录. FAB ở tab khác → mở camera khi về upload (ui store
   `openCameraOnShow`, trang upload tự clear).
-- **Trang khác:** fridge/recipes placeholder honest (§4.1, §7.2); mine
+- **Fridge:** inventory thật từ `GET /fridge` (active, tối đa 100 item),
+  nhóm 已过期 / 快过期（3 天内）/ 新鲜 / 无保质期 theo `days_left`; mỗi row
+  hiện canonical/raw name, số lượng + zone + giá + expiry date và chip có
+  icon + text. Lazy Tracking 1-tap gọi consume hoặc extend `{days: 3}`;
+  consume xoá item khỏi active cache, extend cập nhật rồi sort lại theo expiry.
+  Pull-to-refresh + refetch khi tab hiện lại; skeleton/error/empty/login states.
+- **Trang khác:** recipes placeholder honest (§4.1, §7.2); mine
   (household name/role/currency/timezone/locale chỉ đọc + switcher nếu >1 +
   logout — KHÔNG có số thành viên vì API không trả); login (wx.login →
   code → POST /auth/wechat; H5 login thất bại → 「请在微信中打开小程序登录」);
   receipts (filter chip 全部/处理中/需核对/已完成/识别失败 — backend chỉ lọc
   đúng một status nên chip「处理中」gộp pending + processing, lọc ở client).
 - **Copy KHÔNG trong doc (ghi vào báo cáo cuối):** recipes placeholder body
-  「第一批食材入库后，这里会显示菜谱推荐。」(cấu trúc song song với fridge);
-  login「请先登录」/「登录后即可查看最近小票」/「微信登录」/「请使用微信登录以继续」.
+  「第一批食材入库后，这里会显示菜谱推荐。」; login「请先登录」/
+  「登录后即可查看最近小票」/「微信登录」/「请使用微信登录以继续」.
 
 ## Step 5 — Screens 02 + 03 (một route /receipts/{id}, đổi nội dung theo status)
 
