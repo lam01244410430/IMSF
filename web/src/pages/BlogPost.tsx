@@ -402,7 +402,10 @@ export function BlogPostPage() {
                     {showListLink ? (
                       <>
                         {' '}
-                        <Link to="/app/shopping">
+                        <Link
+                          to="/app/shopping"
+                          className="blog-shopping-list-link"
+                        >
                           {t['blogpost.viewShoppingList']}
                         </Link>
                       </>

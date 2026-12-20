@@ -3326,6 +3326,16 @@ select:focus-visible {
   margin: 0;
 }
 
+.blog-shopping-list-link {
+  color: var(--im-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.blog-shopping-list-link:hover {
+  text-decoration-thickness: 2px;
+}
+
 .blog-article-skeleton .blog-skeleton-cover {
   aspect-ratio: 16 / 9;
   border-radius: 4px;
