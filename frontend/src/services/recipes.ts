@@ -79,10 +79,11 @@ async function publicGet<T>(path: string): Promise<T> {
     // liked/saved không bị rơi về false/undefined.
     await ensureFreshAccessToken()
   } catch (err) {
-    // Refresh token hết hạn/không hợp lệ: session đã chết, đọc public như
-    // anonymous thay vì gửi access token cũ khiến backend nuốt trạng thái
-    // reaction. Lỗi mạng vẫn fail để không hiển thị nhầm reaction cũ.
-    if (err instanceof ApiError && err.status !== 0) {
+    // Refresh token hết hạn/không hợp lệ hoặc account bị disable: session đã
+    // chết, đọc public như anonymous thay vì gửi access token cũ khiến backend
+    // nuốt trạng thái reaction. 503/network là lỗi tạm thời — giữ credential
+    // và fail để user retry, không đăng xuất oan.
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
       clearTokens()
       return request<T>(path, { auth: false })
     }

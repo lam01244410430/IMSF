@@ -81,6 +81,20 @@ describe('recipes API paths', () => {
     expect(recipeCall.header.Authorization).toBeUndefined()
   })
 
+
+  it('refresh 503 là lỗi tạm thời: giữ cả hai token và không gọi recipe anonymous', async () => {
+    taroMock.setStorageSync(STORAGE_KEYS.access, unsignedJwt(Math.floor(Date.now() / 1000) - 10))
+    taroMock.setStorageSync(STORAGE_KEYS.refresh, 'refresh-valid')
+    taroMock.request.mockImplementation((opts: { url: string }) => {
+      if (opts.url.includes('/auth/refresh')) return Promise.resolve({ statusCode: 503, data: {} })
+      return Promise.resolve({ statusCode: 200, data: { id: 'r-1' } })
+    })
+    await expect(getRecipe('r-1')).rejects.toMatchObject({ status: 503 })
+    expect(taroMock.getStorageSync(STORAGE_KEYS.access)).not.toBe('')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.refresh)).toBe('refresh-valid')
+    expect(taroMock.request).toHaveBeenCalledTimes(1)
+  })
+
   it('like/unlike/save/unsave đều là POST đúng endpoint, không body', async () => {
     taroMock.request.mockResolvedValue({ statusCode: 200, data: {} })
     await likeRecipe('r-1')
