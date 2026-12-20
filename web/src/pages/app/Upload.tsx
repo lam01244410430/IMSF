@@ -17,6 +17,7 @@ import { useCurrentHousehold } from '../../lib/household'
 import { formatMoney, formatRelativeDate, resolveCurrency } from '../../lib/format'
 import { StatusChip } from '../../components/StatusChip'
 import { RECEIPT_STATUS_LABELS } from '../../lib/api'
+import { useLanguage } from '../../lib/i18n'
 
 function receiptTone(status: Receipt['status']): 'error' | 'warning' | 'success' | 'accent' | 'neutral' {
   switch (status) {
@@ -35,6 +36,7 @@ function receiptTone(status: Receipt['status']): 'error' | 'warning' | 'success'
 }
 
 export function UploadPage() {
+  const { t } = useLanguage()
   const { household, loading: householdLoading, error: householdError } = useCurrentHousehold()
   const [receipts, setReceipts] = useState<Receipt[]>([])
   const [loading, setLoading] = useState(false)
@@ -70,11 +72,7 @@ export function UploadPage() {
             <span>小票照片将显示在这里</span>
           </div>
           <p className="upload-scan-notice" role="status">
-            小票自动识别功能暂未开启，敬请期待。
-            <span className="upload-scan-note">
-              自动识别需要 GPU 服务器运行，目前服务器已关闭，因此暂时无法上传识别。
-              已有小票仍可在下方查看。
-            </span>
+            {t['receipt.recognitionUnavailable']}
           </p>
           <div className="upload-actions">
             <button type="button" className="btn btn-primary btn-lg upload-action" disabled>

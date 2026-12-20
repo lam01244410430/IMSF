@@ -1097,13 +1097,6 @@ select:focus-visible {
   margin: 16px 0 12px;
 }
 
-.upload-scan-note {
-  display: block;
-  font-weight: 400;
-  color: var(--im-muted);
-  margin-top: 4px;
-}
-
 .upload-actions {
   display: flex;
   gap: 12px;
