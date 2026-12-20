@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
 import { logout, resetAuthState, setTokens } from '../lib/auth'
@@ -86,6 +86,11 @@ describe('/app redirect', () => {
 
   it('unauthenticated /app/receipts → /login', () => {
     renderAt('/app/receipts')
+    expect(screen.getByRole('heading', { name: '登录' })).toBeDefined()
+  })
+
+  it('unauthenticated /app/shopping → /login', () => {
+    renderAt('/app/shopping')
     expect(screen.getByRole('heading', { name: '登录' })).toBeDefined()
   })
 

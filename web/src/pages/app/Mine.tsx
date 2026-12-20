@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from 'react'
 import { LoadingSkeleton } from '../../components/LoadingSkeleton'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router'
 import {
   getStoredUserEmail,
   getStoredUserName,
@@ -135,6 +135,9 @@ export function MinePage() {
           )}
           <li>
             <Link to="/app/receipts">小票列表</Link>
+          </li>
+          <li>
+            <Link to="/app/shopping">购物清单</Link>
           </li>
           <li>
             <Link to="/app/maintenance">设备保养</Link>

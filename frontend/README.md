@@ -125,8 +125,11 @@ nhau ở cả 2 platform).
 
 ## Mục mở còn lại (design doc §10.2)
 
-- **D-F2 (reprocess endpoint):** backend KHÔNG có endpoint reprocess — cả hai
-  nút 重新识别 (Màn 02 + 03) đều ẨN. Chỉ hiện 重新上传.
+- **D-F2 đã đóng:** `POST /receipts/{id}/reprocess` chỉ nhận
+  `failed`/`needs_review`, xóa OCR line set cũ, reset receipt về `pending` và
+  queue lại cùng ảnh gốc. Hai nút 重新识别 (Màn 02 + 03) hiện lại nhưng luôn
+  qua `confirmDialog` vì thao tác xóa cả chỉnh sửa chưa submit. Polling/timeout
+  dùng `processing_started_at` của pass hiện tại, không dùng `created_at` gốc.
 
 D-F3 đã đóng: payload confirm là toàn bộ line set sau sửa; dòng client thêm
 gửi `line_id: null` + `raw_name`, backend insert dòng mới, cập nhật dòng cũ,
@@ -174,13 +177,19 @@ xóa dòng bị bỏ khỏi payload và nhận `canonical_name` để map master
   lần đầu >300ms; empty state + 立即拍照; chưa login → card「请先登录」+
   去登录. FAB ở tab khác → mở camera khi về upload (ui store
   `openCameraOnShow`, trang upload tự clear).
-- **Trang khác:** fridge placeholder honest (§4.1, §7.2); recipes là
-  community recipes thật từ `GET /recipes` (public list phân trang 20,
-  card cover/fallback icon, cook_time + ingredient_count + credit + likes;
-  refresh lỗi giữ cached data); detail `/pages/recipe/index?id=` hiện cover,
-  metadata, category/difficulty/taste, author/source credit, description,
-  ingredients và steps; like/save là POST idempotent khi đã login, anonymous
-  vẫn đọc public detail và thấy CTA login. Mine
+- **Fridge:** inventory thật từ `GET /fridge` (active, tối đa 100 item),
+  nhóm 已过期 / 快过期（3 天内）/ 新鲜 / 无保质期 theo `days_left`; mỗi row
+  hiện canonical/raw name, số lượng + zone + giá + expiry date và chip có
+  icon + text. Lazy Tracking 1-tap gọi consume hoặc extend `{days: 3}`;
+  consume xoá item khỏi active cache, extend cập nhật rồi sort lại theo expiry.
+  Pull-to-refresh + refetch khi tab hiện lại; skeleton/error/empty/login states.
+- **Recipes:** community recipes thật từ `GET /recipes` (public list phân
+  trang 20, card cover/fallback icon, cook_time + ingredient_count + credit +
+  likes; refresh lỗi giữ cached data); detail `/pages/recipe/index?id=` hiện
+  cover, metadata, category/difficulty/taste, author/source credit,
+  description, ingredients và steps; like/save là POST idempotent khi đã
+  login, anonymous vẫn đọc public detail và thấy CTA login.
+- **Trang khác:** mine
   (household name/role/currency/timezone/locale chỉ đọc + switcher nếu >1 +
   logout — KHÔNG có số thành viên vì API không trả); login (wx.login →
   code → POST /auth/wechat; H5 login thất bại → 「请在微信中打开小程序登录」);

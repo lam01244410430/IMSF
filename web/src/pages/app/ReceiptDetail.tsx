@@ -10,17 +10,19 @@
  * - needs_review: line editor + summary + confirm action.
  * - completed: read-only lines + how many items went to the fridge.
  *
- * D-F2: reprocess buttons stay HIDDEN (no client re-POST exists).
+ * D-F2: failed/needs_review expose 重新识别 behind an explicit browser
+ * confirmation because it discards the OCR line set and unsubmitted edits.
  * D-F3 is closed: review submits the full corrected line set — existing
  * lines update, omitted lines delete, and added lines submit line_id=null
  * with raw_name. canonical_name can map a line to a master ingredient.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { LoadingSkeleton } from '../../components/LoadingSkeleton'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router'
 import {
   confirmReceipt,
   getReceipt,
+  reprocessReceipt,
   RECEIPT_STATUS_LABELS,
   type ConfirmLineInput,
   type ReceiptDetail,
@@ -102,6 +104,8 @@ export function ReceiptDetailPage() {
   const [confirming, setConfirming] = useState(false)
   const [confirmError, setConfirmError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<{ inventory_created: number; sum: number } | null>(null)
+  const [reprocessing, setReprocessing] = useState(false)
+  const [reprocessError, setReprocessError] = useState<string | null>(null)
 
   const load = useCallback(() => {
     if (!id) return
@@ -224,6 +228,44 @@ export function ReceiptDetailPage() {
     }
   }
 
+  const handleReprocess = async () => {
+    if (!detail || reprocessing) return
+    const ok = window.confirm(
+      '重新识别将清除当前识别明细和未提交的修改，并使用原图片重新处理。确定继续吗？',
+    )
+    if (!ok) return
+    setReprocessing(true)
+    setReprocessError(null)
+    try {
+      await reprocessReceipt(detail.id)
+      // Optimistically leave the destructive editing surface before the
+      // refetch lands; the backend has already reset the row to pending.
+      setDetail({ ...detail, status: 'pending', lines: [], error_message: null, inventory_created: 0 })
+      setDrafts([])
+      setConfirmed(null)
+      load()
+    } catch (err) {
+      const status = (err as Error & { status?: number }).status
+      if (status === 409) {
+        const message = err instanceof Error ? err.message : ''
+        if (message.includes('image file is missing')) {
+          // The backend rolled the reset back in this case: keep the user's
+          // unsubmitted edits instead of refetching over them.
+          setReprocessError('找不到原始图片，请重新上传这张小票。')
+        } else if (message.includes('inventory or ledger entries')) {
+          setReprocessError('这张小票已生成库存或记账记录，无法重新识别。')
+        } else {
+          setReprocessError('小票状态已更新，请查看最新结果。')
+          load()
+        }
+      } else {
+        setReprocessError(err instanceof Error ? err.message : '重新识别失败')
+      }
+    } finally {
+      setReprocessing(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="page">
@@ -245,6 +287,7 @@ export function ReceiptDetailPage() {
     )
   }
 
+  const canReprocess = detail.status === 'failed' || detail.status === 'needs_review'
   const currency = resolveCurrency(detail.currency)
   const linesSum = round2(drafts.reduce((acc, d) => acc + (draftPrice(d) || 0), 0))
   const recon = reconciliationDiff(detail.total_amount, linesSum)
@@ -269,6 +312,12 @@ export function ReceiptDetailPage() {
         </div>
       )}
 
+      {reprocessError && (
+        <p className="page-error" role="alert">
+          {reprocessError}
+        </p>
+      )}
+
       {stuck && (
         <div className="notice notice-neutral" role="status">
           {t['receipt.recognitionUnavailable']}
@@ -279,6 +328,16 @@ export function ReceiptDetailPage() {
         <div className="notice notice-error" role="status">
           <strong>识别失败。</strong>
           {detail.error_message ? `原因：${detail.error_message}` : '暂无失败原因。'}
+          <p>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={reprocessing}
+              onClick={() => void handleReprocess()}
+            >
+              {reprocessing ? '提交中…' : '重新识别'}
+            </button>
+          </p>
         </div>
       )}
 
@@ -401,10 +460,22 @@ export function ReceiptDetailPage() {
                   {confirmError}
                 </p>
               )}
+              {canReprocess && (
+                <p>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={reprocessing}
+                    onClick={() => void handleReprocess()}
+                  >
+                    {reprocessing ? '提交中…' : '重新识别'}
+                  </button>
+                </p>
+              )}
               <button
                 type="button"
                 className="btn btn-primary btn-lg"
-                disabled={confirming || !recon.withinThreshold}
+                disabled={confirming || reprocessing || !recon.withinThreshold}
                 aria-busy={confirming}
                 onClick={() => void handleConfirm()}
               >

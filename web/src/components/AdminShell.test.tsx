@@ -6,7 +6,7 @@
  * real AppRoutes so the routing itself is under test.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
 import { logout, resetAuthState } from '../lib/auth'
@@ -71,7 +71,7 @@ describe('admin guard + shell', () => {
 
   function renderAt(path: string) {
     return render(
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[path]} useTransitions={false}>
         <AppRoutes />
       </MemoryRouter>,
     )
@@ -126,6 +126,17 @@ describe('admin guard + shell', () => {
     renderAt('/admin/users')
     expect(await screen.findByText('没有符合条件的用户')).toBeDefined()
     expect(screen.getByText('Admin / 管理后台')).toBeDefined()
+  })
+
+  it('keeps the admin shell mounted when navigating between lazy child routes', async () => {
+    stubFetch(200)
+    renderAt('/admin')
+    await screen.findByText('暂无需要处理的问题')
+    const banner = screen.getByText('Admin / 管理后台')
+    fireEvent.click(screen.getByRole('link', { name: '用户' }))
+    expect(await screen.findByText('没有符合条件的用户')).toBeDefined()
+    expect(screen.getByText('Admin / 管理后台')).toBe(banner)
+    expect(screen.getByRole('link', { name: '用户' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('network failure → load error with retry, not a redirect', async () => {

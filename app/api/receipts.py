@@ -10,6 +10,10 @@
 - GET /api/v2/receipts: list, household-scoped, status filter, limit/offset.
 - GET /api/v2/receipts/{id}: detail + lines + inventory_created.
 - GET /api/v2/receipts/{id}/image: same-household only (else 403).
+- POST /api/v2/receipts/{id}/reprocess: failed/needs_review only (else
+  409). Deletes the old OCR line set, resets the receipt to pending and
+  enqueues the same image for a fresh worker pass; completed receipts are
+  never reprocessed because inventory + ledger already exist.
 - POST /api/v2/receipts/{id}/confirm (§5.1, §5.4): only when status =
   needs_review, else 409. Body {lines: [{line_id, quantity, unit,
   price, is_stock_item, raw_name?, canonical_name?}]}. The submitted
@@ -73,13 +77,14 @@ def _receipt_row(row) -> dict:
         "processed_at": row[11].isoformat() if row[11] else None,
         "created_at": row[12].isoformat() if row[12] else None,
         "updated_at": row[13].isoformat() if row[13] else None,
+        "processing_started_at": row[14].isoformat() if row[14] else None,
     }
 
 
 _RECEIPT_COLS = ("id, household_id, uploaded_by_user_id, image_url,"
                  " store_name, purchased_at, total_amount, currency,"
                  " status, ocr_raw_text, error_message, processed_at,"
-                 " created_at, updated_at")
+                 " created_at, updated_at, processing_started_at")
 
 
 class ConfirmLine(BaseModel):
@@ -191,9 +196,9 @@ async def upload_receipt(
         conn.execute(
             text("INSERT INTO receipts (id, household_id,"
                  " uploaded_by_user_id, image_url, store_name, purchased_at,"
-                 " total_amount, currency, status)"
+                 " total_amount, currency, status, processing_started_at)"
                  " VALUES (:id, :h, :u, :url, :store, :purchased, 0, :cur,"
-                 " 'pending')"),
+                 " 'pending', now())"),
             {"id": receipt_id, "h": household_id, "u": ident.user_id,
              "url": f"/api/v2/receipts/{receipt_id}/image",
              "store": store_name, "purchased": purchased_dt, "cur": currency},
@@ -274,6 +279,116 @@ def get_receipt(receipt_id: uuid.UUID,
     } for ln in lines]
     out["inventory_created"] = inventory_created
     return out
+
+
+@router.post("/{receipt_id}/reprocess", status_code=202)
+def reprocess_receipt(receipt_id: uuid.UUID,
+                      ident: Identity = Depends(require_auth)):
+    """Queue the same image for a fresh OCR/Qwen pass.
+
+    Only failed and needs_review receipts are eligible. The old line set is
+    deleted before requeueing because the worker inserts the newly parsed
+    lines wholesale. completed receipts are rejected: their inventory and
+    ledger row are user-visible side effects, not retry state.
+    """
+    engine = get_engine()
+    with engine.begin() as conn:
+        row = conn.execute(
+            text("SELECT household_id, status, ocr_raw_text, error_message,"
+                 " processed_at, processing_started_at"
+                 " FROM receipts WHERE id=:rid FOR UPDATE"),
+            {"rid": receipt_id},
+        ).first()
+        if not row:
+            raise HTTPException(status_code=404, detail="Receipt not found")
+        require_receipt_household(uuid.UUID(str(row[0])), ident)
+        if row[1] not in ("failed", "needs_review"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Cannot reprocess a receipt with status"
+                       f" '{row[1]}' (must be 'failed' or"
+                       " 'needs_review')")
+        side_effects = conn.execute(
+            text("SELECT"
+                 " (SELECT count(*) FROM inventory_items"
+                 "  WHERE receipt_id=:rid),"
+                 " (SELECT count(*) FROM transactions"
+                 "  WHERE receipt_id=:rid)"),
+            {"rid": receipt_id},
+        ).first()
+        if side_effects and (side_effects[0] or side_effects[1]):
+            # Should be unreachable for a consistent receipt state, but do
+            # not delete lines under existing inventory/ledger side effects.
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot reprocess a receipt that already created"
+                       " inventory or ledger entries")
+        line_rows = [
+            dict(r._mapping)
+            for r in conn.execute(
+                text("SELECT id, line_no, raw_name, quantity, unit, price,"
+                     " currency, canonical_ingredient_id, is_stock_item"
+                     " FROM receipt_lines WHERE receipt_id=:rid"),
+                {"rid": receipt_id},
+            ).all()
+        ]
+        conn.execute(
+            text("DELETE FROM receipt_lines WHERE receipt_id=:rid"),
+            {"rid": receipt_id},
+        )
+        conn.execute(
+            text("UPDATE receipts SET status='pending',"
+                 " ocr_raw_text=NULL, error_message=NULL,"
+                 " processed_at=NULL, processing_started_at=now(),"
+                 " updated_at=now() WHERE id=:rid"),
+            {"rid": receipt_id},
+        )
+        household_id = row[0]
+        candidates = sorted((_storage_dir() / str(household_id)).glob(
+            f"{receipt_id}.*"))
+        if not candidates:
+            # Raising inside this transaction rolls the reset back too: a
+            # missing image must not destroy the reviewable line set.
+            raise HTTPException(
+                status_code=409,
+                detail="Receipt image file is missing; upload the receipt"
+                       " again")
+    try:
+        get_redis().rpush(QUEUE_KEY, json.dumps({
+            "receipt_id": str(receipt_id), "household_id": str(household_id),
+            "image_path": str(candidates[0]), "attempts": 0,
+        }))
+    except Exception as exc:
+        # Redis is outside the DB transaction, so compensate explicitly:
+        # restore the review state and exact line ids before returning an
+        # error. Otherwise a rejected enqueue would strand the receipt in
+        # pending with no job and no retry path.
+        with engine.begin() as conn:
+            restored = conn.execute(
+                text("UPDATE receipts SET status=:status,"
+                     " ocr_raw_text=:ocr, error_message=:error,"
+                     " processed_at=:processed,"
+                     " processing_started_at=:started, updated_at=now()"
+                     " WHERE id=:rid AND status='pending'"),
+                {"status": row[1], "ocr": row[2], "error": row[3],
+                 "processed": row[4], "started": row[5], "rid": receipt_id},
+            ).rowcount
+            if restored:
+                for line in line_rows:
+                    conn.execute(
+                        text("INSERT INTO receipt_lines (id, receipt_id,"
+                             " line_no, raw_name, quantity, unit, price,"
+                             " currency, canonical_ingredient_id,"
+                             " is_stock_item)"
+                             " VALUES (:id, :rid, :line_no, :raw_name,"
+                             " :quantity, :unit, :price, :currency,"
+                             " :canonical_ingredient_id, :is_stock_item)"),
+                        {**line, "rid": receipt_id},
+                    )
+        raise HTTPException(
+            status_code=503,
+            detail="Could not queue receipt reprocessing") from exc
+    return {"id": str(receipt_id), "status": "pending"}
 
 
 @router.post("/{receipt_id}/confirm")

@@ -16,7 +16,7 @@
  * access on every request.
  */
 import { useEffect, useState, type ReactElement } from 'react'
-import { Link, Navigate, NavLink } from 'react-router-dom'
+import { Link, Navigate, NavLink } from 'react-router'
 import { AnimatedOutlet } from './RouteMotion'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { ApiError, AuthExpiredError } from '../lib/auth'

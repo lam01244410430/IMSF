@@ -94,16 +94,24 @@ export function setStoredHouseholdId(id: string): void {
   storageSet(STORAGE_KEYS.household, id)
 }
 
+export function clearStoredHouseholdId(): void {
+  storageRemove(STORAGE_KEYS.household)
+}
+
 export function setTokens(accessToken: string, refreshToken: string): void {
   storageSet(STORAGE_KEYS.access, accessToken)
   storageSet(STORAGE_KEYS.refresh, refreshToken)
+  // Đăng nhập mới sau forced logout phải mở lại một lần báo session-expired
+  // cho vòng auth tiếp theo; flag chỉ chặn notify lặp trong cùng một session.
+  sessionExpiredNotified = false
 }
 
 export function setAccessToken(accessToken: string): void {
   storageSet(STORAGE_KEYS.access, accessToken)
 }
 
-/** Xóa cả hai token (refresh fail → màn login, §8.4). */
+/** Xóa cả hai token (refresh fail → màn login, §8.4). Giữ household đã chọn
+ * cho cùng user đăng nhập lại; membership được validate trong setSession. */
 export function clearTokens(): void {
   storageRemove(STORAGE_KEYS.access)
   storageRemove(STORAGE_KEYS.refresh)
@@ -190,7 +198,7 @@ export async function refreshAccessToken(): Promise<string> {
       throw new ApiError(0, apiErrorToZh(0))
     }
     if (res.statusCode !== 200) {
-      throw new ApiError(res.statusCode, apiErrorToZh(res.statusCode))
+      throw new ApiError(res.statusCode, apiErrorToZh(res.statusCode), '', res.data)
     }
     const access = (res.data as { access_token?: string } | null)?.access_token
     if (!access) throw new ApiError(401, apiErrorToZh(401))

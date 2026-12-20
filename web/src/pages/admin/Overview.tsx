@@ -11,7 +11,7 @@
  */
 import { useEffect, useState } from 'react'
 import { LoadingSkeleton } from '../../components/LoadingSkeleton'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { getAdminStats, type AdminStats } from '../../lib/admin'
 import { fill, useLanguage } from '../../lib/i18n'
 import { AdminLoadError } from './common'

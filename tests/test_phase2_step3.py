@@ -552,6 +552,39 @@ def test_shopping_list_403_other_household(db_engine):
                       headers=SERVICE_HEADERS).status_code == 200
 
 
+def test_shopping_list_item_write_validation(db_engine):
+    hid = mk_household()
+    r = client.post("/api/v2/shopping-lists", json={"household_id": hid},
+                    headers=SERVICE_HEADERS)
+    lid = r.json()["id"]
+
+    # Numeric(10, 2) must never silently round a positive amount to zero.
+    r = client.post(f"/api/v2/shopping-lists/{lid}/items",
+                    json={"raw_name": "Muối", "amount": 0.001},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+    assert "2 decimal places" in r.json()["detail"]
+    # Two decimals are accepted exactly.
+    r = client.post(f"/api/v2/shopping-lists/{lid}/items",
+                    json={"raw_name": "Muối", "amount": 0.01},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 201, r.text
+    item_id = r.json()["id"]
+    assert r.json()["amount"] == 0.01
+    # Same scale rule on PATCH, and varchar(20) is validated as a clean
+    # 400 rather than surfacing as a database error.
+    r = client.patch(f"/api/v2/shopping-lists/{lid}/items/{item_id}",
+                     json={"amount": 0.005}, headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+    r = client.post(f"/api/v2/shopping-lists/{lid}/items",
+                    json={"raw_name": "Gạo", "unit": "x" * 21},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+    r = client.patch(f"/api/v2/shopping-lists/{lid}/items/{item_id}",
+                     json={"unit": "x" * 21}, headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+
+
 def test_shopping_list_patch_delete_and_items(db_engine):
     hid = mk_household()
     r = client.post("/api/v2/shopping-lists", json={"household_id": hid},
@@ -573,6 +606,14 @@ def test_shopping_list_patch_delete_and_items(db_engine):
         json={"amount": 1.5, "unit": "kg"}, headers=SERVICE_HEADERS)
     assert r.status_code == 200, r.text
     assert r.json()["amount"] == 1.5
+    # Explicit null clears optional amount/unit (the web editor relies on
+    # null being distinct from an omitted field).
+    r = client.patch(
+        f"/api/v2/shopping-lists/{lid}/items/{item_b['id']}",
+        json={"amount": None, "unit": None}, headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert r.json()["amount"] is None
+    assert r.json()["unit"] is None
     # Item PATCH with nothing -> 400; unknown item -> 404.
     assert client.patch(
         f"/api/v2/shopping-lists/{lid}/items/{item_b['id']}",
@@ -598,10 +639,23 @@ def test_shopping_list_patch_delete_and_items(db_engine):
     r = client.patch(f"/api/v2/shopping-lists/{lid}",
                      json={"status": "done"}, headers=SERVICE_HEADERS)
     assert r.status_code == 409, r.text
-    # Adding to a done list -> 409.
+    # Adding to a done list -> 409. Editing or deleting one of its rows is
+    # also closed: open -> done is terminal even when another tab still has
+    # the editable page open.
     r = client.post(f"/api/v2/shopping-lists/{lid}/items",
                     json={"raw_name": "Muối"}, headers=SERVICE_HEADERS)
     assert r.status_code == 409, r.text
+    r = client.patch(
+        f"/api/v2/shopping-lists/{lid}/items/{item_b['id']}",
+        json={"checked": True}, headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+    r = client.delete(
+        f"/api/v2/shopping-lists/{lid}/items/{item_b['id']}",
+        headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+    got = client.get(f"/api/v2/shopping-lists/{lid}",
+                     headers=SERVICE_HEADERS).json()
+    assert [i["id"] for i in got["items"]] == [item_b["id"]]
 
     # DELETE list -> 204, then it is gone.
     r = client.delete(f"/api/v2/shopping-lists/{lid}",

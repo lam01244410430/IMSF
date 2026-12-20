@@ -10,6 +10,7 @@ import Providers from './providers'
 import DesktopShell from './components/DesktopShell/DesktopShell'
 import { queryClient } from './store/queryClient'
 import { useUiStore } from './store/ui'
+import { useSessionStore } from './store/session'
 import { setSessionExpiredHandler } from './services/auth'
 import { goLogin } from './config/routes'
 import './app.scss'
@@ -22,6 +23,8 @@ function App({ children }: PropsWithChildren) {
 
   useEffect(() => {
     setSessionExpiredHandler(() => {
+      queryClient.clear()
+      useSessionStore.getState().clearSession()
       void goLogin()
     })
     const onStatus = (res: { isConnected: boolean }) => {

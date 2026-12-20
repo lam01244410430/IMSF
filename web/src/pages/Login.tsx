@@ -17,7 +17,7 @@
  *   copy, rendered as plain text, never an error banner.
  */
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { loginWithEmail } from '../lib/auth'
 import {
   classifyAuthError,

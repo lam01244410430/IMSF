@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReceiptDetailPage } from './ReceiptDetail'
 import type { ReceiptDetail as ReceiptDetailType, ReceiptLine } from '../../lib/api'
@@ -80,6 +80,9 @@ describe('ReceiptDetailPage review editing', () => {
   let confirmStatus: number
   let confirmErrorBody: unknown
   let initialDetail: ReceiptDetailType
+  let reprocessCalls: RequestInit[]
+  let reprocessStatus: number
+  let reprocessErrorBody: unknown
 
   beforeEach(() => {
     confirmBodies = []
@@ -87,7 +90,20 @@ describe('ReceiptDetailPage review editing', () => {
     confirmStatus = 200
     confirmErrorBody = null
     initialDetail = detail()
+    reprocessCalls = []
+    reprocessStatus = 202
+    reprocessErrorBody = null
     fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url.includes('/reprocess')) {
+        reprocessCalls.push(init ?? {})
+        if (reprocessStatus !== 202) {
+          return Promise.resolve(jsonResponse(reprocessErrorBody, reprocessStatus))
+        }
+        initialDetail = detail({
+          status: 'pending', lines: [], total_amount: 0, error_message: null,
+        })
+        return Promise.resolve(jsonResponse({ id: 'r-1', status: 'pending' }, 202))
+      }
       if (url.includes('/confirm')) {
         confirmBodies.push(JSON.parse(String(init?.body)))
         if (confirmStatus !== 200) {
@@ -108,6 +124,59 @@ describe('ReceiptDetailPage review editing', () => {
     cleanup()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it('does not reprocess when the destructive-action confirmation is cancelled', async () => {
+    initialDetail = detail({ status: 'failed', error_message: '图片模糊' })
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '重新识别' }))
+    expect(window.confirm).toHaveBeenCalledWith(
+      '重新识别将清除当前识别明细和未提交的修改，并使用原图片重新处理。确定继续吗？',
+    )
+    expect(reprocessCalls).toHaveLength(0)
+  })
+
+  it('reprocesses a failed receipt after confirmation and shows the pending state', async () => {
+    initialDetail = detail({ status: 'failed', error_message: '图片模糊' })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '重新识别' }))
+    await waitFor(() => expect(reprocessCalls).toHaveLength(1))
+    expect(reprocessCalls[0].method).toBe('POST')
+    expect(reprocessCalls[0].body).toBeUndefined()
+    expect(await screen.findByText('小票自动识别暂不可用。')).toBeDefined()
+    expect(screen.queryByText('大米 5kg')).toBeNull()
+  })
+
+  it('keeps unsubmitted edits and explains the cause when the original image is missing', async () => {
+    reprocessStatus = 409
+    reprocessErrorBody = { detail: 'Receipt image file is missing; upload the receipt again' }
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderPage()
+    expect(await screen.findByText('大米 5kg')).toBeDefined()
+
+    const unitPrice = screen.getByLabelText('单价') as HTMLInputElement
+    fireEvent.change(unitPrice, { target: { value: '80' } })
+    fireEvent.click(screen.getByRole('button', { name: '重新识别' }))
+
+    expect(await screen.findByText('找不到原始图片，请重新上传这张小票。')).toBeDefined()
+    expect((screen.getByLabelText('单价') as HTMLInputElement).value).toBe('80')
+    expect(screen.queryByText('小票状态已更新，请查看最新结果。')).toBeNull()
+  })
+
+  it('shows reprocess in review and surfaces a 409 without dropping the receipt', async () => {
+    reprocessStatus = 409
+    reprocessErrorBody = { detail: "Cannot reprocess a receipt with status 'completed'" }
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '重新识别' }))
+    await waitFor(() => expect(reprocessCalls).toHaveLength(1))
+    expect(await screen.findByText('小票状态已更新，请查看最新结果。')).toBeDefined()
+    expect(screen.getByText('大米 5kg')).toBeDefined()
   })
 
   it.each([

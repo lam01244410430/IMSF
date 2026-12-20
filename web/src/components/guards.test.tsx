@@ -1,5 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AppRoutes } from '../App'
 import { logout, resetAuthState, setTokens } from '../lib/auth'
@@ -113,8 +113,8 @@ describe('route guards', () => {
     expect(screen.getByRole('heading', { name: '页面不存在' })).toBeDefined()
   })
 
-  it('public /blog renders without login', () => {
+  it('public /blog renders without login', async () => {
     renderAt('/blog')
-    expect(screen.getByRole('heading', { name: '菜谱' })).toBeDefined()
+    expect(await screen.findByRole('heading', { name: '菜谱' })).toBeDefined()
   })
 })

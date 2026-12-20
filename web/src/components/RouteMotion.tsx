@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { AnimatePresence, domAnimation, LazyMotion, useIsPresent } from 'motion/react'
 import * as m from 'motion/react-m'
-import { useLocation, useOutlet } from 'react-router-dom'
+import { useLocation, useOutlet } from 'react-router'
 import { useMotionPreference } from '../lib/motion-preference'
 
 function RouteFrame({ children, enter, motion }: { children: ReactNode; enter: boolean; motion: boolean }) {

@@ -18,8 +18,15 @@
  *   (auto_expiry_date − today in the household timezone; null when no
  *   expiry date). POST /fridge/{id}/consume (no body);
  *   POST /fridge/{id}/extend `{days}` (default 3).
+ * - GET /shopping-lists?household_id → `[list]` with embedded items;
+ *   POST /shopping-lists `{household_id}` creates the one open list;
+ *   item PATCH uses field presence, so explicit null clears optional
+ *   amount/unit while an omitted field stays unchanged; POST
+ *   /shopping-lists/{id}/complete makes the list read-only/done.
  * - GET /receipts?household_id → `[receipt]` (no lines);
  *   GET /receipts/{id} → receipt + `lines` + `inventory_created`;
+ *   POST /receipts/{id}/reprocess (no body) → 202 `{id,status:"pending"}`;
+ *   only failed/needs_review, clears the OCR line set server-side.
  *   POST /receipts/{id}/confirm `{lines: [{line_id, quantity, unit,
  *   price, is_stock_item, raw_name?, canonical_name?}]}` → 200; 409 when
  *   no longer needs_review; 422 for an invalid line. The payload is the
@@ -156,6 +163,43 @@ export interface FridgeItem {
   days_left: number | null
 }
 
+export type ShoppingListStatus = 'open' | 'done'
+
+export interface ShoppingListItem {
+  id: string
+  shopping_list_id: string
+  master_ingredient_id: string | null
+  raw_name: string
+  amount: number | null
+  unit: string | null
+  checked: boolean
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface ShoppingList {
+  id: string
+  household_id: string
+  source_recipe_id: string | null
+  status: ShoppingListStatus
+  completed_at: string | null
+  created_at: string | null
+  updated_at: string | null
+  items: ShoppingListItem[]
+}
+
+export interface ShoppingListItemCreateInput {
+  raw_name: string
+  amount?: number
+  unit?: string
+}
+
+export interface ShoppingListItemPatchInput {
+  checked?: boolean
+  amount?: number | null
+  unit?: string | null
+}
+
 export type ReceiptStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'needs_review'
 
 export const RECEIPT_STATUS_LABELS: Record<ReceiptStatus, string> = {
@@ -193,6 +237,8 @@ export interface Receipt {
   ocr_raw_text: string | null
   error_message: string | null
   processed_at: string | null
+  /** Reset on upload/reprocess; null for legacy rows. */
+  processing_started_at?: string | null
   created_at: string | null
   updated_at: string | null
 }
@@ -428,6 +474,80 @@ export async function extendFridgeItem(itemId: string, days = 3): Promise<Fridge
 }
 
 // ---------------------------------------------------------------------------
+// Shopping lists
+// ---------------------------------------------------------------------------
+
+async function mutateShoppingJson<T>(
+  path: string,
+  method: 'POST' | 'PATCH' | 'DELETE',
+  body?: unknown,
+): Promise<T> {
+  const res = await apiFetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { detail?: string } | null
+    const err = new Error(
+      typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`,
+    ) as Error & { status?: number }
+    err.status = res.status
+    throw err
+  }
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
+
+export function listShoppingLists(householdId: string): Promise<ShoppingList[]> {
+  const q = new URLSearchParams({ household_id: householdId })
+  return apiGetJson<ShoppingList[]>(`/api/v2/shopping-lists?${q.toString()}`)
+}
+
+export function createShoppingList(householdId: string): Promise<ShoppingList> {
+  return mutateShoppingJson<ShoppingList>('/api/v2/shopping-lists', 'POST', {
+    household_id: householdId,
+  })
+}
+
+export function addShoppingListItem(
+  listId: string,
+  body: ShoppingListItemCreateInput,
+): Promise<ShoppingListItem> {
+  return mutateShoppingJson<ShoppingListItem>(
+    `/api/v2/shopping-lists/${encodeURIComponent(listId)}/items`,
+    'POST',
+    body,
+  )
+}
+
+export function patchShoppingListItem(
+  listId: string,
+  itemId: string,
+  body: ShoppingListItemPatchInput,
+): Promise<ShoppingListItem> {
+  return mutateShoppingJson<ShoppingListItem>(
+    `/api/v2/shopping-lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`,
+    'PATCH',
+    body,
+  )
+}
+
+export function deleteShoppingListItem(listId: string, itemId: string): Promise<void> {
+  return mutateShoppingJson<void>(
+    `/api/v2/shopping-lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`,
+    'DELETE',
+  )
+}
+
+export function completeShoppingList(listId: string): Promise<ShoppingList> {
+  return mutateShoppingJson<ShoppingList>(
+    `/api/v2/shopping-lists/${encodeURIComponent(listId)}/complete`,
+    'POST',
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Receipts
 // ---------------------------------------------------------------------------
 
@@ -446,6 +566,19 @@ export function listReceipts(
 
 export function getReceipt(id: string): Promise<ReceiptDetail> {
   return apiGetJson<ReceiptDetail>(`/api/v2/receipts/${id}`)
+}
+
+export async function reprocessReceipt(id: string): Promise<{ id: string; status: ReceiptStatus }> {
+  const res = await apiFetch(`/api/v2/receipts/${id}/reprocess`, { method: 'POST' })
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { detail?: string } | null
+    const err = new Error(
+      typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`,
+    ) as Error & { status?: number }
+    err.status = res.status
+    throw err
+  }
+  return (await res.json()) as { id: string; status: ReceiptStatus }
 }
 
 export async function confirmReceipt(

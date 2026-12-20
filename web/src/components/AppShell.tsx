@@ -1,4 +1,4 @@
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useNavigate } from 'react-router'
 import { getStoredHouseholdName } from '../lib/auth'
 import { Icon, type IconName } from './Icon'
 import { AccountMenu } from './AccountMenu'
@@ -29,6 +29,12 @@ const NAV_GROUP_1: NavItemDef[] = [
 const NAV_GROUP_2: NavItemDef[] = [
   { to: '/app/transactions', label: '记账', icon: 'edit' },
   { to: '/app/spending', label: '消费统计', icon: 'list' },
+]
+
+// Desktop sidebar only: the mobile bottom bar intentionally stays at
+// four destinations because the centre FAB overlays its middle.
+const NAV_GROUP_3: NavItemDef[] = [
+  { to: '/app/shopping', label: '购物清单', icon: 'cart' },
 ]
 
 function SidebarNavGroup({
@@ -98,6 +104,7 @@ export function AppShell() {
         </div>
         <SidebarNavGroup items={NAV_GROUP_1} label="应用导航" />
         <SidebarNavGroup items={NAV_GROUP_2} label="记账导航" />
+        <SidebarNavGroup items={NAV_GROUP_3} label="生活导航" />
         <button
           type="button"
           className="app-sidebar-photo"

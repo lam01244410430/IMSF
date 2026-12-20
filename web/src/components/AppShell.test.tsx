@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AppShell } from './AppShell'
 import {
@@ -116,10 +116,11 @@ describe('AppShell topbar display name (Phase 4)', () => {
     const labels = Array.from(
       document.querySelectorAll('.app-sidebar-nav-group'),
     ).map((el) => el.getAttribute('aria-label'))
-    expect(labels).toHaveLength(2)
-    expect(new Set(labels).size).toBe(2)
+    expect(labels).toHaveLength(3)
+    expect(new Set(labels).size).toBe(3)
     expect(labels).toContain('应用导航')
     expect(labels).toContain('记账导航')
+    expect(labels).toContain('生活导航')
   })
 
   it('never shows a UUID from the JWT', () => {
@@ -177,6 +178,13 @@ describe('AppShell sidebar (Dashboard Phase B, D1)', () => {
     ).map((el) => el.textContent)
     expect(bottomLabels[0]).toBe('仪表盘')
     expect(bottomLabels).not.toContain('首页')
+    // Shopping is desktop-sidebar only: a fifth bottom item would sit
+    // under the centre FAB on mobile.
+    expect(sidebarLabels).toContain('购物清单')
+    expect(bottomLabels).not.toContain('购物清单')
+    expect(
+      document.querySelector('.sidebar-nav-item[href="/app/shopping"]'),
+    ).not.toBeNull()
   })
 })
 

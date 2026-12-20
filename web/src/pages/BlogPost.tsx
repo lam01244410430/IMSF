@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router'
 import { PublicHeader } from '../components/PublicHeader'
 import { SkeletonRegion } from '../components/LoadingSkeleton'
 import { RecipeSource } from '../components/RecipeSource'
@@ -104,6 +104,7 @@ export function BlogPostPage() {
   const [likesCount, setLikesCount] = useState(0)
   const [actionError, setActionError] = useState<string | null>(null)
   const [listMessage, setListMessage] = useState<string | null>(null)
+  const [showListLink, setShowListLink] = useState(false)
   const [listBusy, setListBusy] = useState(false)
 
   useEffect(() => {
@@ -184,12 +185,15 @@ export function BlogPostPage() {
     if (!recipe || !id) return
     setListBusy(true)
     setListMessage(null)
+    setShowListLink(false)
     try {
       await createShoppingListFromRecipe(id)
       setListMessage(t['blogpost.listCreated'])
+      setShowListLink(true)
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setListMessage(t['blogpost.listExists'])
+        setShowListLink(true)
       } else {
         setListMessage(t['blogpost.listFailed'])
       }
@@ -397,6 +401,17 @@ export function BlogPostPage() {
                 {listMessage ? (
                   <p className="blog-shopping-list-message" role="status">
                     {listMessage}
+                    {showListLink ? (
+                      <>
+                        {' '}
+                        <Link
+                          to="/app/shopping"
+                          className="blog-shopping-list-link"
+                        >
+                          {t['blogpost.viewShoppingList']}
+                        </Link>
+                      </>
+                    ) : null}
                   </p>
                 ) : null}
               </div>

@@ -14,7 +14,13 @@
 import Taro from '@tarojs/taro'
 import { apiUrl } from '../config/env'
 import { ApiError, apiErrorToZh } from './errors'
-import { clearTokens, getAccessToken, notifySessionExpired, refreshAccessToken } from './auth'
+import {
+  clearStoredHouseholdId,
+  clearTokens,
+  getAccessToken,
+  notifySessionExpired,
+  refreshAccessToken,
+} from './auth'
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
@@ -41,6 +47,12 @@ function isRetryable(err: unknown): boolean {
   return (
     err instanceof ApiError && (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504)
   )
+}
+
+function isAccountDisabledError(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 403) return false
+  const detail = (err.data as { detail?: unknown } | undefined)?.detail
+  return detail === 'Account disabled'
 }
 
 async function doRequest<T>(path: string, opts: RequestOptions): Promise<T> {
@@ -76,12 +88,21 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     try {
       return await doRequest<T>(path, opts)
     } catch (err) {
+      if (isAccountDisabledError(err)) {
+        clearTokens()
+        // Account disabled là security event: không giữ household identifier
+        // trên máy để session kế tiếp lỡ query household cũ trước khi login.
+        clearStoredHouseholdId()
+        notifySessionExpired()
+        throw err
+      }
       if (err instanceof ApiError && err.status === 401 && opts.auth !== false && !refreshed) {
         refreshed = true
         try {
           await refreshAccessToken()
-        } catch {
+        } catch (refreshErr) {
           clearTokens()
+          if (isAccountDisabledError(refreshErr)) clearStoredHouseholdId()
           notifySessionExpired()
           throw err
         }

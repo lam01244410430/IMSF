@@ -25,7 +25,7 @@
  * the menu offers only Log in / Register links.
  */
 import { useEffect, useId, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router'
 import {
   getStoredUserEmail,
   getStoredUserName,

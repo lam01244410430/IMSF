@@ -5,7 +5,12 @@
  * in-memory là isLoggedIn.
  */
 import { create } from 'zustand'
-import { getStoredHouseholdId, setStoredHouseholdId } from '../services/auth'
+import {
+  clearStoredHouseholdId,
+  getStoredHouseholdId,
+  isLoggedIn as hasStoredAccessToken,
+  setStoredHouseholdId,
+} from '../services/auth'
 import type { AuthUser, HouseholdSummary } from '../services/auth'
 
 interface SessionState {
@@ -23,10 +28,14 @@ export const useSessionStore = create<SessionState>()((set) => ({
   households: [],
   // last-used household từ storage (nếu có) — khởi tạo khi app load.
   currentHouseholdId: getStoredHouseholdId(),
-  isLoggedIn: false,
+  isLoggedIn: hasStoredAccessToken(),
   setSession: (user, households) => {
-    // Ưu tiên last-used từ storage, nếu không thì household đầu tiên (§8.4).
-    const current = getStoredHouseholdId() ?? households[0]?.id ?? null
+    // Ưu tiên last-used từ storage chỉ khi nó thuộc user hiện tại; nếu không
+    // thì household đầu tiên (§8.4). Không validate sẽ rò rỉ household giữa các tài khoản.
+    const stored = getStoredHouseholdId()
+    const storedIsMember = stored !== null && households.some((household) => household.id === stored)
+    const current = storedIsMember ? stored : households[0]?.id ?? null
+    if (stored && !storedIsMember) clearStoredHouseholdId()
     if (current) setStoredHouseholdId(current)
     set({ user, households, isLoggedIn: true, currentHouseholdId: current })
   },
