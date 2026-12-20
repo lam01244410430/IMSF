@@ -14,6 +14,8 @@ import { useReviewDraftStore } from '../../store/reviewDraft'
 import { useUiStore } from '../../store/ui'
 import type { ReceiptDetail as ReceiptDetailType, ReceiptLine } from '../../services/receipts'
 import { fetchReceiptImageSrc } from '../../services/receipts'
+import { DialogHost } from '../../ui/primitives/Dialog'
+import { useConfirmDialogStore } from '../../ui/primitives/Dialog/dialogStore'
 
 // Chỉ mock fetchReceiptImageSrc (page gọi trực tiếp). getReceipt/
 // confirmReceipt KHÔNG mock được qua export — useReceiptPolling gọi hàm
@@ -80,6 +82,7 @@ function renderPage() {
   return render(
     <QueryClientProvider client={client}>
       <ReceiptDetail />
+      <DialogHost />
     </QueryClientProvider>,
   )
 }
@@ -88,6 +91,8 @@ let currentDetail: ReceiptDetailType
 let confirmResponse: ReceiptDetailType | null = null
 let confirmStatus = 200
 let confirmErrorData: unknown = null
+let reprocessStatus = 202
+let reprocessErrorData: unknown = null
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -98,12 +103,30 @@ beforeEach(() => {
   confirmResponse = null
   confirmStatus = 200
   confirmErrorData = null
+  reprocessStatus = 202
+  reprocessErrorData = null
+  useConfirmDialogStore.setState({
+    open: false,
+    title: '',
+    content: '',
+    confirmText: '确认',
+    cancelText: '取消',
+    resolve: null,
+  })
   vi.mocked(taroMock.request).mockImplementation(async (opts: unknown) => {
     const url = (opts as { url?: string }).url ?? ''
     if (url.includes('/confirm')) {
       return {
         statusCode: confirmStatus,
         data: confirmStatus >= 400 ? confirmErrorData : confirmResponse ?? currentDetail,
+      }
+    }
+    if (url.includes('/reprocess')) {
+      return {
+        statusCode: reprocessStatus,
+        data: reprocessStatus >= 400
+          ? reprocessErrorData
+          : { id: 'r-1', status: 'pending' },
       }
     }
     return { statusCode: 200, data: currentDetail }
@@ -141,7 +164,7 @@ describe('Screen 02 — Processing', () => {
     expect(screen.getByText('图片模糊，无法读取文字')).toBeTruthy()
     expect(screen.getByText('重新上传')).toBeTruthy()
     expect(await screen.findByText('查看小票图片')).toBeTruthy()
-    expect(screen.queryByText('重新识别')).toBeNull()
+    expect(screen.getByText('重新识别')).toBeTruthy()
   })
 
   it('shows the completed panel with the inventory count', async () => {
@@ -165,7 +188,7 @@ describe('Screen 03 — Needs Review', () => {
     expect(screen.getByText('未匹配')).toBeTruthy()
     expect(screen.getByText('明细合计 ¥7.50 · 相差 ¥2.50 (25.0%)')).toBeTruthy()
     expect(screen.getByText('确认并入库')).toBeTruthy()
-    expect(screen.queryByText('重新识别')).toBeNull()
+    expect(screen.getByText('重新识别')).toBeTruthy()
   })
 
   it('keeps the canonical-name input open while typing a full name', async () => {
@@ -176,6 +199,54 @@ describe('Screen 03 — Needs Review', () => {
     expect(screen.getByLabelText('标准名称')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('标准名称'), { target: { value: '鸡蛋' } })
     expect(useReviewDraftStore.getState().lines[1]?.canonicalName).toBe('鸡蛋')
+  })
+
+  it('cancelling reprocess does not call the endpoint', async () => {
+    currentDetail = detail({ status: 'failed', error_message: '图片模糊，无法读取文字' })
+    renderPage()
+    fireEvent.click(await screen.findByText('重新识别'))
+    expect(await screen.findByText('重新识别这张小票？')).toBeTruthy()
+    fireEvent.click(screen.getByText('取消'))
+    await waitFor(() => {
+      expect(screen.queryByText('重新识别这张小票？')).toBeNull()
+    })
+    const reprocessCalls = vi.mocked(taroMock.request).mock.calls
+      .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/reprocess'))
+    expect(reprocessCalls).toHaveLength(0)
+  })
+
+  it('reprocesses a failed receipt after confirmation and returns to processing', async () => {
+    currentDetail = detail({ status: 'failed', error_message: '图片模糊，无法读取文字' })
+    renderPage()
+    fireEvent.click(await screen.findByText('重新识别'))
+    expect(await screen.findByText('重新识别这张小票？')).toBeTruthy()
+    currentDetail = detail({ status: 'pending', lines: [], total_amount: 0 })
+    const buttons = screen.getAllByText('重新识别')
+    fireEvent.click(buttons[buttons.length - 1])
+    await waitFor(() => {
+      const reprocessCalls = vi.mocked(taroMock.request).mock.calls
+        .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/reprocess'))
+      expect(reprocessCalls).toHaveLength(1)
+    })
+    expect(await screen.findByText('正在识别文字 (OCR)')).toBeTruthy()
+  })
+
+  it('reprocesses from review, clears the editable draft and shows processing', async () => {
+    currentDetail = detail({ status: 'needs_review' })
+    renderPage()
+    expect(await screen.findByText('伊利纯牛奶 250ml')).toBeTruthy()
+    fireEvent.click(screen.getByText('重新识别'))
+    expect(await screen.findByText('重新识别这张小票？')).toBeTruthy()
+    currentDetail = detail({ status: 'pending', lines: [], total_amount: 0 })
+    const buttons = screen.getAllByText('重新识别')
+    fireEvent.click(buttons[buttons.length - 1])
+    await waitFor(() => {
+      const reprocessCalls = vi.mocked(taroMock.request).mock.calls
+        .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/reprocess'))
+      expect(reprocessCalls).toHaveLength(1)
+    })
+    expect(await screen.findByText('正在识别文字 (OCR)')).toBeTruthy()
+    expect(useReviewDraftStore.getState().lines).toHaveLength(0)
   })
 
   it('confirms with line totals (not unit prices) and shows the success panel', async () => {

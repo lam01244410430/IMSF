@@ -2,9 +2,10 @@
  * ReviewForm — Màn 03 需要核对 (§5.3): image card + mismatch card + line
  * editor + live summary + action bar + confirm (200/409/422).
  *
- * 重新识别 ẨN (D-F2 — backend không có endpoint reprocess, §10.2).
- * Dòng thêm gửi line_id: null + raw_name; canonical_name được gửi khi có
- * để backend map vào master_ingredients (D-F3 đã chốt backend).
+ * 重新识别 dùng endpoint reprocess (D-F2) sau xác nhận; thao tác này xóa
+ * OCR lines/draft hiện tại. Dòng thêm gửi line_id: null + raw_name;
+ * canonical_name được gửi khi có để backend map vào master_ingredients
+ * (D-F3 đã chốt backend).
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Image, Text, View } from '@tarojs/components'
@@ -15,6 +16,7 @@ import Skeleton from '../../ui/primitives/Skeleton'
 import { useReceiptImage } from './useReceiptImage'
 import { useIsDesktop } from '../../hooks/useIsDesktop'
 import LineCard, { type LineFieldErrors } from './LineCard'
+import { useReprocessReceipt } from './useReprocessReceipt'
 import {
   confirmReceipt,
   type ReceiptDetail,
@@ -109,6 +111,7 @@ export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
   const [submitted, setSubmitted] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [confirmed, setConfirmed] = useState<{ detail: ReceiptDetail; sum: number } | null>(null)
+  const { reprocessing, requestReprocess } = useReprocessReceipt(detail.id, refetch)
 
   const currentDetail = detailOverride ?? detail
   const totalAmount = currentDetail.total_amount
@@ -405,6 +408,25 @@ export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
             </View>
           </View>
         ) : null}
+
+        <View
+          style={{
+            padding: 16,
+            paddingBottom: 0,
+            display: 'flex',
+            flexDirection: 'row',
+            justifyContent: 'flex-end',
+          }}
+        >
+          <Button
+            variant='outline'
+            size='small'
+            loading={reprocessing}
+            onClick={() => void requestReprocess()}
+          >
+            重新识别
+          </Button>
+        </View>
         </View>
 
         {/* FE-04 (§12.6): desktop two columns — lines + summary right. */}

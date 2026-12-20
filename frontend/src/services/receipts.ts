@@ -9,6 +9,8 @@
  *   (không kèm lines).
  * - GET /receipts/{id} → receipt + `lines: [receipt_line]` +
  *   `inventory_created: n`.
+ * - POST /receipts/{id}/reprocess → 202 `{id, status: "pending"}`;
+ *   chỉ failed/needs_review, xóa line set OCR cũ và queue lại cùng ảnh.
  * - POST /receipts/{id}/confirm `{lines: [{line_id, quantity, unit, price,
  *   is_stock_item, raw_name?, canonical_name?}]}` → receipt detail mới (200);
  *   409 khi không còn needs_review; 422 khi line không hợp lệ. Payload là
@@ -65,6 +67,8 @@ export interface Receipt {
   ocr_raw_text: string | null
   error_message: string | null
   processed_at: string | null
+  /** Reset mỗi lần upload/reprocess; null với dữ liệu cũ. */
+  processing_started_at?: string | null
   created_at: string | null
   updated_at: string | null
 }
@@ -103,6 +107,12 @@ export function listReceipts(
 
 export function getReceipt(id: string): Promise<ReceiptDetail> {
   return request<ReceiptDetail>(`/receipts/${id}`)
+}
+
+export function reprocessReceipt(id: string): Promise<{ id: string; status: ReceiptStatus }> {
+  return request<{ id: string; status: ReceiptStatus }>(`/receipts/${id}/reprocess`, {
+    method: 'POST',
+  })
 }
 
 export function confirmReceipt(
@@ -168,10 +178,12 @@ export function pollIntervalFor(elapsedMs: number, status: ReceiptStatus | undef
 export function useReceiptPolling(receiptId: string | null, opts?: { enabled?: boolean }) {
   const enabled = !!receiptId && opts?.enabled !== false
   const startedAtRef = useRef<number>(Date.now())
+  const previousStatusRef = useRef<ReceiptStatus | undefined>(undefined)
   const [elapsedMs, setElapsedMs] = useState(0)
 
   useEffect(() => {
     startedAtRef.current = Date.now()
+    previousStatusRef.current = undefined
     setElapsedMs(0)
   }, [receiptId])
 
@@ -192,6 +204,17 @@ export function useReceiptPolling(receiptId: string | null, opts?: { enabled?: b
   })
 
   const status = query.data?.status
+  useEffect(() => {
+    const previous = previousStatusRef.current
+    if (status && previous && isTerminalStatus(previous) && !isTerminalStatus(status)) {
+      // Reprocess tạo một job mới trên cùng receipt row: đồng hồ polling
+      // phải reset, nếu không người dùng ngồi lâu ở review sẽ timeout ngay.
+      startedAtRef.current = Date.now()
+      setElapsedMs(0)
+    }
+    previousStatusRef.current = status
+  }, [status])
+
   const terminal = !!status && isTerminalStatus(status)
   return {
     ...query,
