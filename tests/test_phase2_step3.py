@@ -606,10 +606,23 @@ def test_shopping_list_patch_delete_and_items(db_engine):
     r = client.patch(f"/api/v2/shopping-lists/{lid}",
                      json={"status": "done"}, headers=SERVICE_HEADERS)
     assert r.status_code == 409, r.text
-    # Adding to a done list -> 409.
+    # Adding to a done list -> 409. Editing or deleting one of its rows is
+    # also closed: open -> done is terminal even when another tab still has
+    # the editable page open.
     r = client.post(f"/api/v2/shopping-lists/{lid}/items",
                     json={"raw_name": "Muối"}, headers=SERVICE_HEADERS)
     assert r.status_code == 409, r.text
+    r = client.patch(
+        f"/api/v2/shopping-lists/{lid}/items/{item_b['id']}",
+        json={"checked": True}, headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+    r = client.delete(
+        f"/api/v2/shopping-lists/{lid}/items/{item_b['id']}",
+        headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+    got = client.get(f"/api/v2/shopping-lists/{lid}",
+                     headers=SERVICE_HEADERS).json()
+    assert [i["id"] for i in got["items"]] == [item_b["id"]]
 
     # DELETE list -> 204, then it is gone.
     r = client.delete(f"/api/v2/shopping-lists/{lid}",

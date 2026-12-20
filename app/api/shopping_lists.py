@@ -380,6 +380,10 @@ def patch_shopping_list_item(list_id: uuid.UUID,
     with engine.begin() as conn:
         list_row = _load_list_or_404(conn, list_id)
         require_household_member_403(uuid.UUID(str(list_row[1])), ident)
+        if list_row[3] == "done":
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot modify items in a done shopping list")
         row = conn.execute(
             text(f"SELECT {_ITEM_COLS} FROM shopping_list_items"
                  " WHERE id=:iid AND shopping_list_id=:lid"),
@@ -424,6 +428,10 @@ def delete_shopping_list_item(list_id: uuid.UUID,
     with engine.begin() as conn:
         list_row = _load_list_or_404(conn, list_id)
         require_household_member_403(uuid.UUID(str(list_row[1])), ident)
+        if list_row[3] == "done":
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot modify items in a done shopping list")
         row = conn.execute(
             text("SELECT id FROM shopping_list_items"
                  " WHERE id=:iid AND shopping_list_id=:lid"),
