@@ -135,10 +135,26 @@ describe('Fridge page', () => {
     )
   })
 
-  it('chưa login/không có household → CTA 去登录, không gọi fridge API', async () => {
+  it('chưa login → CTA 去登录, không gọi fridge API', async () => {
     useSessionStore.setState({ isLoggedIn: false, user: null, currentHouseholdId: null, households: [] })
     renderFridge()
     expect(await screen.findByText('去登录')).toBeTruthy()
+    expect(taroMock.request).not.toHaveBeenCalledWith(
+      expect.objectContaining({ url: expect.stringContaining('/api/v2/fridge') }),
+    )
+  })
+
+  it('đã login nhưng không có household → trạng thái honest, không loop về login', async () => {
+    useSessionStore.setState({
+      isLoggedIn: true,
+      user: { id: 'u-1' },
+      currentHouseholdId: null,
+      households: [],
+    })
+    renderFridge()
+    expect(await screen.findByText('当前账号还没有家庭账本')).toBeTruthy()
+    expect(screen.getByText(/加入或创建家庭账本后即可查看冰箱/)).toBeTruthy()
+    expect(screen.queryByText('去登录')).toBeNull()
     expect(taroMock.request).not.toHaveBeenCalledWith(
       expect.objectContaining({ url: expect.stringContaining('/api/v2/fridge') }),
     )

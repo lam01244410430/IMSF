@@ -237,7 +237,7 @@ export default function Fridge() {
           gap: 16,
         }}
       >
-        {!isLoggedIn || !householdId ? (
+        {!isLoggedIn ? (
           <View
             style={{
               backgroundColor: tokens.color.surface,
@@ -254,6 +254,23 @@ export default function Fridge() {
             <Button variant='primary' onClick={() => void goLogin()}>
               去登录
             </Button>
+          </View>
+        ) : !householdId ? (
+          <View
+            style={{
+              backgroundColor: tokens.color.surface,
+              borderRadius: tokens.shape.base,
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              gap: 8,
+            }}
+          >
+            <Text style={{ fontSize: 14, color: tokens.color.onSurface }}>当前账号还没有家庭账本</Text>
+            <Text style={{ fontSize: 13, color: tokens.color.onSurfaceVariant }}>
+              食材按家庭账本共享；加入或创建家庭账本后即可查看冰箱。
+            </Text>
           </View>
         ) : query.isLoading && showSkeleton ? (
           <Skeleton rows={5} />
