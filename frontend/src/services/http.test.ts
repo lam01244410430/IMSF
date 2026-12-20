@@ -71,6 +71,19 @@ describe('request — 401 + refresh single-flight', () => {
     expect(taroMock.getStorageSync(STORAGE_KEYS.access)).toBe('access-new')
   })
 
+  it('refresh 503 là lỗi tạm thời: giữ token, không báo session-expired, surface 503 để retry', async () => {
+    const handler = vi.fn()
+    setSessionExpiredHandler(handler)
+    taroMock.request.mockImplementation((opts: { url: string }) => {
+      if (opts.url.includes('/auth/refresh')) return Promise.resolve(mockOk({ detail: 'busy' }, 503))
+      return Promise.resolve(mockOk({ detail: 'expired' }, 401))
+    })
+    await expect(request('/receipts/1')).rejects.toMatchObject({ status: 503 })
+    expect(taroMock.getStorageSync(STORAGE_KEYS.access)).toBe('access-old')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.refresh)).toBe('refresh-valid')
+    expect(handler).not.toHaveBeenCalled()
+  })
+
   it('refresh fail → xóa token nhưng giữ household đã chọn cho cùng user đăng nhập lại', async () => {
     const handler = vi.fn()
     setSessionExpiredHandler(handler)

@@ -12,6 +12,7 @@ export const routes = {
   upload: '/pages/upload/index',
   fridge: '/pages/fridge/index',
   recipes: '/pages/recipes/index',
+  recipe: (id: string) => `/pages/recipe/index?id=${encodeURIComponent(id)}`,
   mine: '/pages/mine/index',
   login: '/pages/login/index',
   receipts: '/pages/receipts/index',
@@ -24,6 +25,10 @@ export const routes = {
 
 export function goReceipt(id: string): Promise<unknown> {
   return Taro.navigateTo({ url: routes.receipt(id) })
+}
+
+export function goRecipe(id: string): Promise<unknown> {
+  return Taro.navigateTo({ url: routes.recipe(id) })
 }
 
 /** Thay Processing trong stack để Back không về spinner cũ (§5.2/§5.3). */
@@ -72,4 +77,9 @@ export function goMine(): Promise<unknown> {
 /** Back về màn trước trong stack; nếu stack rỗng (deep link cold start) thì về Upload (§5.2). */
 export function goBackOrUpload(): Promise<unknown> {
   return Taro.navigateBack().catch(() => Taro.switchTab({ url: routes.upload }))
+}
+
+/** Back từ recipe detail; deep link cold start fallback về tab 菜谱. */
+export function goBackOrRecipes(): Promise<unknown> {
+  return Taro.navigateBack().catch(() => Taro.switchTab({ url: routes.recipes }))
 }
