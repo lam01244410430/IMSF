@@ -7,6 +7,7 @@
  * comes from `by_month` of the selected year's summary.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import {
   CATEGORY_LABELS,
   getSpendingSummary,
@@ -127,7 +128,7 @@ export function SpendingPage() {
           {error}
         </p>
       )}
-      {loading && <p>加载中…</p>}
+      {loading && <LoadingSkeleton label="加载中…" />}
       <div className="spending-dashboard">
         <section className="spending-total-card" aria-label="本月支出">
           <h2>{monthLabel(month)}支出</h2>

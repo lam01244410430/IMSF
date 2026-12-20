@@ -1,6 +1,8 @@
+import { useAnimatedList } from '../lib/use-animated-list'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { PublicHeader } from '../components/PublicHeader'
+import { SkeletonRegion } from '../components/LoadingSkeleton'
 import { RecipeSource } from '../components/RecipeSource'
 import { fill, useLanguage } from '../lib/i18n'
 import {
@@ -94,12 +96,12 @@ function RecipeCard({ recipe }: { recipe: RecipeListItem }) {
         aria-label={recipe.title}
       >
         {recipe.cover_image ? (
-          <img
+          <div className="blog-card-cover-frame"><img
             className="blog-card-cover"
             src={recipe.cover_image}
             alt={recipe.title}
             loading="lazy"
-          />
+          /></div>
         ) : (
           <div className="blog-card-cover blog-card-cover-empty" aria-hidden="true">
             <ImageIcon />
@@ -140,6 +142,7 @@ function SkeletonCard() {
 }
 
 export function BlogPage() {
+  const animateRows = useAnimatedList<HTMLDivElement>()
   const { t } = useLanguage()
   const [params, setParams] = useSearchParams()
   const ingredient = params.get('ingredient') ?? ''
@@ -262,11 +265,11 @@ export function BlogPage() {
         ) : null}
 
         {loading ? (
-          <div className="blog-grid" aria-label={t['blog.loading']}>
+          <SkeletonRegion className="blog-grid" label={t['blog.loading']}>
             {Array.from({ length: 6 }).map((_, index) => (
               <SkeletonCard key={index} />
             ))}
-          </div>
+          </SkeletonRegion>
         ) : error ? (
           <div className="blog-error" role="alert">
             <p>{t['blog.loadError']}</p>
@@ -309,7 +312,7 @@ export function BlogPage() {
           )
         ) : (
           <>
-            <div className="blog-grid">
+            <div ref={animateRows} className="blog-grid">
               {(data?.items ?? []).map((recipe) => (
                 <RecipeCard key={recipe.id} recipe={recipe} />
               ))}

@@ -8,7 +8,9 @@
  * are also offered from the notifications bell, via the notifications
  * respond endpoint.
  */
+import { useAnimatedList } from '../../lib/use-animated-list'
 import { useCallback, useEffect, useState } from 'react'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { Link } from 'react-router-dom'
 import {
   consumeFridgeItem,
@@ -19,6 +21,11 @@ import {
 import { useCurrentHousehold } from '../../lib/household'
 import { formatMoney, resolveCurrency } from '../../lib/format'
 import { StatusChip, type ChipTone } from '../../components/StatusChip'
+
+function FridgeList({ children }: { children: React.ReactNode }) {
+  const animateRows = useAnimatedList<HTMLUListElement>()
+  return <ul ref={animateRows} className="fridge-list">{children}</ul>
+}
 
 type ExpiryGroup = 'expired' | 'soon' | 'fresh' | 'none'
 
@@ -103,7 +110,7 @@ export function FridgePage() {
   return (
     <div className="page">
       <h1 className="page-title">冰箱</h1>
-      {householdLoading && <p>加载中…</p>}
+      {(householdLoading || loading) && items.length === 0 && <LoadingSkeleton label="加载中…" />}
       {householdError && <p className="page-error">{householdError}</p>}
       {error && (
         <p className="page-error" role="alert">
@@ -113,7 +120,6 @@ export function FridgePage() {
       {!householdLoading && !householdError && !loading && items.length === 0 && (
         <p className="page-empty">冰箱还是空的——确认小票后，食材会出现在这里。</p>
       )}
-      {loading && <p>加载中…</p>}
       {GROUP_ORDER.map((g) => {
         const list = grouped.get(g) ?? []
         if (list.length === 0) return null
@@ -122,7 +128,7 @@ export function FridgePage() {
             <h2>
               {GROUP_LABELS[g]}（{list.length}）
             </h2>
-            <ul className="fridge-list">
+            <FridgeList>
               {list.map((item) => {
                 const chip = expiryChip(item)
                 const name = item.canonical_name ?? item.raw_name
@@ -158,6 +164,7 @@ export function FridgePage() {
                         type="button"
                         className="btn btn-sm"
                         disabled={actingId === item.id}
+                        aria-busy={actingId === item.id}
                         onClick={() => void act(item, 'consume')}
                       >
                         已用完
@@ -166,6 +173,7 @@ export function FridgePage() {
                         type="button"
                         className="btn btn-sm"
                         disabled={actingId === item.id}
+                        aria-busy={actingId === item.id}
                         onClick={() => void act(item, 'extend')}
                       >
                         再放三天
@@ -174,7 +182,7 @@ export function FridgePage() {
                   </li>
                 )
               })}
-            </ul>
+            </FridgeList>
           </section>
         )
       })}

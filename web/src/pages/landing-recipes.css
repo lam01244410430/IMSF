@@ -1,0 +1,36 @@
+.showcase-recipes {
+  padding-block: var(--showcase-section);
+  background: var(--im-hero-bg);
+  color: var(--im-hero-text);
+}
+.showcase-recipes .showcase-eyebrow,
+.showcase-recipe-browse,
+.showcase-recipes :focus-visible { color: var(--im-hero-accent-text); outline-color: var(--im-hero-accent-text); }
+.showcase-recipe-browse { display: inline-flex; align-items: center; min-height: 44px; gap: 8px; margin-bottom: 10px; text-underline-offset: 4px; }
+.showcase-recipe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+.showcase-recipe-card { min-width: 0; display: block; color: var(--im-text); background: var(--im-surface); text-decoration: none; border-radius: 4px; overflow: hidden; }
+.showcase-recipe-card img { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; object-fit: cover; }
+.showcase-recipe-card span { display: block; padding: 12px; overflow-wrap: anywhere; line-height: 1.4; }
+a.showcase-recipe-card:hover { color: var(--im-accent-text); text-decoration: underline; }
+.showcase-marquee-control { color: var(--im-hero-text); border-color: var(--im-hero-muted); margin-bottom: 12px; }
+.showcase-marquee-control:hover { color: var(--im-hero-accent-text); }
+.showcase-marquee > .showcase-marquee-window { padding: 4px; overflow: clip; }
+@media (prefers-reduced-motion: no-preference) {
+  .showcase-marquee[data-static="false"] .showcase-marquee-track {
+    display: flex;
+    width: max-content;
+    animation: showcase-recipe-marquee 42s linear infinite;
+    animation-play-state: paused;
+  }
+  .showcase-marquee[data-static="false"] .showcase-recipe-grid {
+    display: flex;
+    gap: 12px;
+    padding-inline-end: 12px;
+  }
+  .showcase-marquee[data-static="false"] .showcase-recipe-card { width: clamp(208px, 17vw, 294px); }
+  .showcase-marquee[data-running="true"]:not(:hover):not(:focus-within) .showcase-marquee-track { animation-play-state: running; }
+  @keyframes showcase-recipe-marquee { to { transform: translateX(-50%); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .showcase-marquee-control, .showcase-recipe-grid[aria-hidden="true"] { display: none; }
+}

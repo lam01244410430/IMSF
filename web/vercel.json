@@ -1,1 +1,16 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","rewrites":[{"destination":"http://52.13.176.85/api/:path*","source":"/api/:path*"},{"destination":"/index.html","source":"/(.*)"}]}
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "images": {
+    "sizes": [256, 320],
+    "qualities": [65],
+    "formats": ["image/webp"],
+    "remotePatterns": [
+      { "protocol": "https", "hostname": "monngonmoingay.com", "port": "", "pathname": "/wp-content/uploads/**" },
+      { "protocol": "https", "hostname": "i3r.meishitx.com", "port": "", "pathname": "/atta/recipe/**" }
+    ]
+  },
+  "rewrites": [
+    { "destination": "http://52.13.176.85/api/:path*", "source": "/api/:path*" },
+    { "destination": "/index.html", "source": "/(.*)" }
+  ]
+}

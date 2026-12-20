@@ -219,7 +219,7 @@ export function RegisterPage() {
             ) : null}
           </p>
         ) : null}
-        <button type="submit" className="auth-submit" disabled={loading}>
+        <button type="submit" className="auth-submit" disabled={loading} aria-busy={loading}>
           {loading ? t['auth.loadingRegister'] : t['auth.registerSubmit']}
         </button>
       </form>
