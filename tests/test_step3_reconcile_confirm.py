@@ -523,6 +523,147 @@ def test_confirm_new_line_validation_422(db_engine, monkeypatch):
     assert len(get_detail(rid)["lines"]) == 5  # failed validation writes nothing
 
 
+# --- reprocess endpoint (D-F2) ----------------------------------------------
+
+def test_reprocess_needs_review_requeues_without_duplicate_lines(
+        db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    before = get_detail(rid)
+    assert len(before["lines"]) == 5
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET processing_started_at="
+                 " '2000-01-01T00:00:00+00:00' WHERE id=:rid"),
+            {"rid": rid},
+        )
+
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 202, r.text
+    assert r.json() == {"id": rid, "status": "pending"}
+    reset = get_detail(rid)
+    assert reset["status"] == "pending"
+    assert reset["lines"] == []
+    assert reset["error_message"] is None
+    assert reset["processed_at"] is None
+    assert reset["inventory_created"] == 0
+    assert reset["processing_started_at"] is not None
+    assert not reset["processing_started_at"].startswith("2000-01-01")
+
+    import worker.main as worker_main
+    job = pop_job()
+    assert job["receipt_id"] == rid
+    assert job["attempts"] == 0
+    assert Path(job["image_path"]).exists()
+    assert worker_main.process_job(job) == "needs_review"
+    after = get_detail(rid)
+    assert len(after["lines"]) == 5
+    assert len({ln["id"] for ln in after["lines"]}) == 5
+    assert after["inventory_created"] == 0
+
+
+def test_reprocess_failed_receipt_is_allowed(db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET status='failed' WHERE id=:rid"),
+            {"rid": rid},
+        )
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "pending"
+    pop_job()
+
+
+def test_reprocess_rejects_completed_and_already_pending(db_engine,
+                                                         monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_a_yonghui")
+    assert status == "completed"
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 202, r.text
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+    pop_job()
+
+
+def test_reprocess_rejects_inconsistent_inventory_side_effect(
+        db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    before = get_detail(rid)
+    line = before["lines"][0]
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO inventory_items (household_id, receipt_id,"
+                 " receipt_line_id, raw_name, quantity, unit, price,"
+                 " currency, storage_zone)"
+                 " VALUES (:h, :rid, :lid, 'inconsistent row', 1, '个', 1,"
+                 " 'CNY', 'fridge')"),
+            {"h": before["household_id"], "rid": rid, "lid": line["id"]},
+        )
+
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+    after = get_detail(rid)
+    assert after["status"] == "needs_review"
+    assert len(after["lines"]) == len(before["lines"])
+
+
+def test_reprocess_enqueue_failure_restores_lines_and_state(
+        db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    before = get_detail(rid)
+
+    class BrokenRedis:
+        def rpush(self, *_args, **_kwargs):
+            raise RuntimeError("redis unavailable")
+
+    monkeypatch.setattr("app.api.receipts.get_redis", lambda: BrokenRedis())
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 503, r.text
+
+    after = get_detail(rid)
+    assert after["status"] == before["status"]
+    assert after["error_message"] == before["error_message"]
+    assert after["ocr_raw_text"] == before["ocr_raw_text"]
+    assert after["processed_at"] == before["processed_at"]
+    assert after["processing_started_at"] == before["processing_started_at"]
+    assert [ln["id"] for ln in after["lines"]] == [
+        ln["id"] for ln in before["lines"]]
+
+
+def test_reprocess_missing_image_rolls_back_reset(db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    before = get_detail(rid)
+    image = (Path(os.environ["RECEIPT_STORAGE_DIR"])
+             / before["household_id"] / f"{rid}.png")
+    assert image.exists()
+    image.unlink()
+
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+    after = get_detail(rid)
+    assert after["status"] == "needs_review"
+    assert len(after["lines"]) == len(before["lines"])
+    assert after["error_message"] == before["error_message"]
+
+
 def test_confirm_missing_receipt_404(db_engine):
     body = {"lines": [{"line_id": str(uuid.uuid4()), "quantity": 1,
                        "unit": "袋", "price": 1.00, "is_stock_item": True}]}
