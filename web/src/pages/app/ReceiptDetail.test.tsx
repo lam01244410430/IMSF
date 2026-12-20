@@ -130,6 +130,27 @@ describe('ReceiptDetailPage review editing', () => {
     })
   })
 
+  it('lets the user add the first line when recognition found no items', async () => {
+    initialDetail = detail({ lines: [] })
+    renderPage()
+    expect(await screen.findByText('这张小票没有明细行。')).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: '＋ 添加一行' }))
+    fireEvent.change(screen.getByLabelText('商品名称'), {
+      target: { value: '鲜鸡蛋 10枚' },
+    })
+    fireEvent.change(screen.getByLabelText('单价'), { target: { value: '100' } })
+    fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
+
+    await waitFor(() => expect(confirmBodies).toHaveLength(1))
+    expect(confirmBodies[0].lines).toHaveLength(1)
+    expect(confirmBodies[0].lines[0]).toMatchObject({
+      line_id: null,
+      raw_name: '鲜鸡蛋 10枚',
+      price: 100,
+    })
+  })
+
   it('omits a deleted existing line from the confirm payload', async () => {
     initialDetail = detail({ lines: [LINE, LINE_TWO] })
     renderPage()

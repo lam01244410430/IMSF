@@ -281,7 +281,7 @@ export function ReceiptDetailPage() {
         <p className="page-empty">这张小票没有明细行。</p>
       )}
 
-      {detail.lines.length > 0 && (
+      {(detail.lines.length > 0 || isReview) && (
         <section aria-label="小票明细">
           <h2>明细</h2>
           {isReview ? (
