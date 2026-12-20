@@ -179,7 +179,7 @@ export default function Shopping() {
   const [editUnit, setEditUnit] = useState('')
   const [editError, setEditError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<ShoppingListItem | null>(null)
-  const [confirmCompleteOpen, setConfirmCompleteOpen] = useState(false)
+  const [completeTargetId, setCompleteTargetId] = useState<string | null>(null)
 
   const lists = query.data ?? []
   const openList = lists.find((list) => list.status === 'open') ?? null
@@ -276,10 +276,10 @@ export default function Shopping() {
   })
 
   const completeMutation = useMutation({
-    mutationFn: () => completeShoppingList((openList as ShoppingList).id),
+    mutationFn: (listId: string) => completeShoppingList(listId),
     onSuccess: (updated) => {
       setListsData((old) => replaceList(old, updated))
-      setConfirmCompleteOpen(false)
+      setCompleteTargetId(null)
       showToast('购物清单已完成', 'success')
     },
     onError: (error) => notifyActionError(error, (message) => showToast(message, 'error')),
@@ -429,7 +429,7 @@ export default function Shopping() {
                       size='small'
                       disabled={actionsDisabled}
                       loading={completeMutation.isPending}
-                      onClick={() => setConfirmCompleteOpen(true)}
+                      onClick={() => setCompleteTargetId(visibleOpenList.id)}
                     >
                       完成清单
                     </Button>
@@ -562,15 +562,15 @@ export default function Shopping() {
       />
 
       <Dialog
-        open={confirmCompleteOpen}
+        open={completeTargetId !== null}
         title='完成购物清单？'
         content='完成后清单会变为只读，并保留在完成记录中。'
         confirmText='完成'
         cancelText='取消'
         onConfirm={() => {
-          if (!completeMutation.isPending) completeMutation.mutate()
+          if (completeTargetId && !completeMutation.isPending) completeMutation.mutate(completeTargetId)
         }}
-        onCancel={() => setConfirmCompleteOpen(false)}
+        onCancel={() => setCompleteTargetId(null)}
       />
     </View>
   )

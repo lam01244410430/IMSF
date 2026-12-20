@@ -3,7 +3,7 @@
  * terminal và done history read-only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import Shopping from './index'
@@ -52,6 +52,13 @@ const doneList: ShoppingList = {
   status: 'done',
   completed_at: '2026-12-19T10:00:00Z',
   items: [{ ...egg, id: 'item-done', shopping_list_id: 'list-done', raw_name: '番茄', checked: true }],
+}
+
+const replacementOpenList: ShoppingList = {
+  ...openList,
+  id: 'list-replacement',
+  source_recipe_id: null,
+  items: [{ ...egg, id: 'item-replacement', shopping_list_id: 'list-replacement', raw_name: '菠菜' }],
 }
 
 function renderShopping() {
@@ -240,6 +247,42 @@ describe('Shopping page', () => {
     )
     expect(await screen.findByText('还没有进行中的购物清单')).toBeTruthy()
     expect(screen.getByText('2026-12-20 · 2 项')).toBeTruthy()
+  })
+
+  it('refresh thay open list trong lúc confirm → complete vẫn nhắm đúng list đã xác nhận', async () => {
+    let lists: ShoppingList[] = [openList, doneList]
+    const completed = { ...openList, status: 'done' as const, completed_at: '2026-12-20T10:00:00Z' }
+    taroMock.request.mockImplementation(async (opts: { url: string; method?: string }) => {
+      if (opts.method === 'POST' && opts.url.includes('/complete')) return { statusCode: 200, data: completed }
+      if (opts.url.includes('/api/v2/shopping-lists')) return { statusCode: 200, data: lists }
+      return { statusCode: 200, data: [] }
+    })
+    renderShopping()
+    await screen.findByText('鸡蛋')
+    fireEvent.click(screen.getByText('完成清单'))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+
+    lists = [replacementOpenList, doneList]
+    const didShow = taroMock.useDidShow.mock.calls.at(-1)?.[0] as (() => void) | undefined
+    expect(didShow).toBeTruthy()
+    await act(async () => {
+      didShow?.()
+    })
+    expect(await screen.findByText('菠菜')).toBeTruthy()
+
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByText('完成'))
+    await waitFor(() =>
+      expect(taroMock.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'POST',
+          url: expect.stringContaining('/api/v2/shopping-lists/list-open/complete'),
+        }),
+      ),
+    )
+    expect(taroMock.request).not.toHaveBeenCalledWith(
+      expect.objectContaining({ url: expect.stringContaining('/list-replacement/complete') }),
+    )
   })
 
   it('không có open list → empty state tạo list mới', async () => {
