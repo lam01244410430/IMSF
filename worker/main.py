@@ -31,9 +31,13 @@ Implements §6.2 steps 1-6, including the Step 3 additions:
 Retries: max 3 attempts, backoff 5s → 30s → 120s (§6.5). A bad job
 never crashes the worker: every per-job exception is caught, logged,
 and the receipt is marked failed (or requeued while attempts remain).
-Config errors (Baidu not configured) and Qwen JSON errors (already
-retried once inside the parse step) fail immediately without requeue.
-On failed, processed_at is also set (same "end of processing" rule).
+Retry jobs are put back on Redis before the backoff sleep so a worker
+crash during backoff cannot strand the receipt in ``processing`` (the
+single worker cannot pop the retry until the sleep ends). Config errors
+(Baidu not configured), unreadable image files and Qwen JSON errors
+(already retried once inside the parse step) fail immediately without
+requeue. On failed, processed_at is also set (same "end of processing"
+rule).
 """
 
 import json
@@ -58,6 +62,13 @@ from app.ocr import run_ocr
 from app.ocr_baidu import BaiduNotConfiguredError
 from app.qwen import QwenParseError, parse_receipt_text
 from app.rag import shelf_life_days_for
+from app.receipt_errors import (GENERIC_PROCESSING_FAILURE_MESSAGE,
+                                IMAGE_UNAVAILABLE_MESSAGE,
+                                OCR_EMPTY_TEXT_MESSAGE,
+                                OCR_NOT_CONFIGURED_MESSAGE,
+                                OCR_QUEUE_UNAVAILABLE_MESSAGE,
+                                OCR_UNAVAILABLE_MESSAGE,
+                                QWEN_PARSE_FAILURE_MESSAGE)
 from app.reconcile import (check_reconciliation, insert_inventory_item,
                            match_alias, resolve_canonical)
 
@@ -72,8 +83,40 @@ MAX_ATTEMPTS = 3
 BACKOFF_SECONDS = [5, 30, 120]  # §6.5
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
+class OcrProviderError(RuntimeError):
+    """The configured OCR provider call failed transiently."""
+
+
+class OcrConfigurationError(RuntimeError):
+    """The selected OCR provider/configuration is invalid."""
+
+
+class OcrEmptyTextError(RuntimeError):
+    """OCR completed but produced no usable receipt text."""
+
+
+class ReceiptImageUnavailableError(RuntimeError):
+    """The queued receipt image cannot be read from local storage."""
+
+
 # Errors that must NOT be retried: the outcome cannot change on retry.
-NON_RETRYABLE = (BaiduNotConfiguredError, QwenParseError)
+NON_RETRYABLE = (BaiduNotConfiguredError, QwenParseError,
+                 ReceiptImageUnavailableError, OcrConfigurationError)
+
+
+def _user_failure_message(exc: Exception) -> str:
+    """Safe copy stored on the receipt; provider internals stay in logs."""
+    if isinstance(exc, (BaiduNotConfiguredError, OcrConfigurationError)):
+        return OCR_NOT_CONFIGURED_MESSAGE
+    if isinstance(exc, OcrEmptyTextError):
+        return OCR_EMPTY_TEXT_MESSAGE
+    if isinstance(exc, OcrProviderError):
+        return OCR_UNAVAILABLE_MESSAGE
+    if isinstance(exc, QwenParseError):
+        return QWEN_PARSE_FAILURE_MESSAGE
+    if isinstance(exc, ReceiptImageUnavailableError):
+        return IMAGE_UNAVAILABLE_MESSAGE
+    return GENERIC_PROCESSING_FAILURE_MESSAGE
 
 
 def _norm(name: str) -> str:
@@ -207,7 +250,8 @@ def process_job(job: dict) -> str:
             with open(image_path, "rb") as fh:
                 image_bytes = fh.read()
         except OSError as exc:
-            raise ValueError(f"cannot read receipt image {image_path}: {exc}")
+            raise ReceiptImageUnavailableError(
+                f"cannot read receipt image {image_path}: {exc}") from exc
 
         # Step 1: pending -> processing. A requeued job (attempts > 0)
         # still shows 'processing' from its previous attempt, so it
@@ -236,9 +280,24 @@ def process_job(job: dict) -> str:
                          receipt_id, row[0] if row else "missing")
                 return row[0] if row else "failed"
 
-        # Step 2: OCR (provider from env OCR_PROVIDER).
-        ocr = run_ocr(image_bytes)
-        ocr_text = ocr["raw_text"]
+        # Step 2: OCR (provider from env OCR_PROVIDER). Provider/network
+        # failures are retryable; an empty transcription is treated as an
+        # OCR failure too, so unreadable images still get the same bounded
+        # retry budget before the user-facing terminal error.
+        try:
+            ocr = run_ocr(image_bytes)
+        except BaiduNotConfiguredError:
+            raise
+        except ValueError as exc:
+            if str(exc).startswith("Unknown OCR_PROVIDER"):
+                raise OcrConfigurationError(
+                    "OCR provider configuration failed") from exc
+            raise OcrProviderError("OCR provider returned invalid data") from exc
+        except Exception as exc:
+            raise OcrProviderError("OCR provider call failed") from exc
+        ocr_text = (ocr["raw_text"] or "").strip()
+        if not ocr_text:
+            raise OcrEmptyTextError("OCR returned empty transcription")
         log.info("job receipt=%s OCR done (%d chars, provider=%s)",
                  receipt_id, len(ocr_text),
                  os.environ.get("OCR_PROVIDER", "baidu"))
@@ -394,7 +453,7 @@ def process_job(job: dict) -> str:
         return "completed"
 
     except NON_RETRYABLE as exc:
-        return mark_failed(f"{type(exc).__name__}: {exc}")
+        return mark_failed(_user_failure_message(exc))
     except Exception as exc:  # noqa: BLE001 — worker must never crash (§6.5)
         log.error("job receipt=%s attempt %d error: %s\n%s",
                   receipt_id, attempts + 1, exc, traceback.format_exc())
@@ -403,12 +462,21 @@ def process_job(job: dict) -> str:
             log.info("job receipt=%s requeue after %ds backoff "
                      "(attempt %d/%d)", receipt_id, backoff,
                      attempts + 2, MAX_ATTEMPTS)
-            time.sleep(backoff)
             job = dict(job)
             job["attempts"] = attempts + 1
-            get_redis().rpush(QUEUE_KEY, json.dumps(job))
+            try:
+                # Single worker: the retry is safe in Redis before the
+                # backoff sleep starts, and cannot be popped by this worker
+                # until process_job returns. If the worker dies during the
+                # sleep, the receipt therefore still has a live retry job.
+                get_redis().rpush(QUEUE_KEY, json.dumps(job))
+            except Exception as enqueue_exc:  # noqa: BLE001
+                log.error("job receipt=%s retry enqueue failed: %s",
+                          receipt_id, enqueue_exc)
+                return mark_failed(OCR_QUEUE_UNAVAILABLE_MESSAGE)
+            time.sleep(backoff)
             return "requeued"
-        return mark_failed(f"{type(exc).__name__}: {exc}")
+        return mark_failed(_user_failure_message(exc))
 
 
 def run_worker() -> None:

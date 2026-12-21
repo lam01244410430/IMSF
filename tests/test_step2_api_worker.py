@@ -218,6 +218,109 @@ def test_idempotency(db_engine):
     assert n == 1
 
 
+def test_upload_queue_failure_marks_failed_without_losing_receipt(db_engine, monkeypatch):
+    import app.api.receipts as receipts_api
+    from app.receipt_errors import OCR_QUEUE_UNAVAILABLE_MESSAGE
+
+    class FailingRedis:
+        def set(self, *args, **kwargs):
+            return True
+
+        def rpush(self, *args, **kwargs):
+            raise ConnectionError("redis unavailable")
+
+    monkeypatch.setattr(receipts_api, "get_redis", lambda: FailingRedis())
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "failed"
+    rid = r.json()["id"]
+
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS)
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["status"] == "failed"
+    assert body["error_message"] == OCR_QUEUE_UNAVAILABLE_MESSAGE
+    assert body["processed_at"] is not None
+    image_path = receipts_api._storage_dir() / hid / f"{rid}.png"
+    assert image_path.exists(), "queue failure must not delete the receipt image"
+
+    # Once Redis is healthy again, the preserved receipt is reprocessable.
+    monkeypatch.undo()
+    retry = client.post(f"/api/v2/receipts/{rid}/reprocess", headers=SERVICE_HEADERS)
+    assert retry.status_code == 202, retry.text
+    assert retry.json()["status"] == "pending"
+    assert _pop_receipt_job(rid)["receipt_id"] == rid
+
+
+def test_lost_redis_reply_does_not_overwrite_worker_progress(db_engine, monkeypatch):
+    import app.api.receipts as receipts_api
+
+    class LostReplyRedis:
+        def set(self, *args, **kwargs):
+            return True
+
+        def rpush(self, _key, payload):
+            job = json.loads(payload)
+            with db_engine.begin() as conn:
+                conn.execute(
+                    text("UPDATE receipts SET status='completed'"
+                         " WHERE id=:rid"),
+                    {"rid": uuid.UUID(job["receipt_id"])},
+                )
+            raise ConnectionError("reply lost after Redis accepted the job")
+
+    monkeypatch.setattr(receipts_api, "get_redis", lambda: LostReplyRedis())
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "completed"
+    rid = r.json()["id"]
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "completed"
+    assert detail["error_message"] is None
+
+
+def test_accepted_job_with_lost_redis_reply_still_processes_failed_upload(
+        db_engine, monkeypatch):
+    import app.api.receipts as receipts_api
+    import worker.main as worker_main
+
+    class AcceptedLostReplyRedis:
+        def __init__(self):
+            self.jobs = []
+
+        def set(self, *args, **kwargs):
+            return True
+
+        def rpush(self, key, payload):
+            self.jobs.append((key, json.loads(payload)))
+            raise ConnectionError("reply lost after Redis accepted the job")
+
+    redis_client = AcceptedLostReplyRedis()
+    monkeypatch.setattr(receipts_api, "get_redis", lambda: redis_client)
+    monkeypatch.setenv("OCR_PROVIDER", "mock")
+    monkeypatch.setattr(worker_main, "parse_receipt_text",
+                        lambda *a, **k: json.loads(json.dumps(CANNED_PARSED)))
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "failed"
+    rid = r.json()["id"]
+    assert len(redis_client.jobs) == 1
+
+    # The upload fallback marked the receipt failed because it could not know
+    # Redis had accepted the job. The queued job must still be allowed to
+    # recover that receipt; otherwise the accepted job is silently discarded.
+    job = redis_client.jobs[0][1]
+    assert worker_main.process_job(job) == "completed"
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "completed"
+    assert len(detail["lines"]) == 4
+    assert detail["inventory_created"] == 4
+
+
 def test_image_403_other_household(db_engine):
     hid = mk_household()
     r = upload_fixture(hid)
@@ -392,6 +495,160 @@ def test_qwen_vl_if_available():
     assert out["raw_text"].strip(), "Qwen-VL returned empty transcription"
 
 
+# --- OCR failure fallback: bounded retry + recoverable failure ------------
+
+def _pop_receipt_job(expected_receipt_id: str):
+    from app.db import get_redis
+    for _ in range(30):
+        raw = get_redis().lpop("imsf:receipt-jobs")
+        if raw:
+            job = json.loads(raw)
+            if job.get("receipt_id") == expected_receipt_id:
+                return job
+            # Earlier API tests intentionally leave unprocessed jobs behind;
+            # discard those here so each worker test uses its own receipt.
+            continue
+        time.sleep(0.1)
+    raise AssertionError("no matching job on imsf:receipt-jobs after upload")
+
+
+def test_transient_ocr_failure_retries_bounded_and_preserves_receipt(db_engine, monkeypatch):
+    import worker.main as worker_main
+    from app.receipt_errors import OCR_UNAVAILABLE_MESSAGE
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+
+    calls = []
+    sleeps = []
+
+    def failing_ocr(_image_bytes):
+        calls.append(1)
+        raise ConnectionError("ocr provider unavailable")
+
+    class CaptureRedis:
+        def __init__(self):
+            self.jobs = []
+
+        def rpush(self, key, payload):
+            self.jobs.append((key, json.loads(payload)))
+            return 1
+
+    capture = CaptureRedis()
+
+    def fake_sleep(seconds):
+        # The retry must already be safe in Redis before backoff begins.
+        assert len(capture.jobs) == len(sleeps) + 1
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(worker_main, "run_ocr", failing_ocr)
+    monkeypatch.setattr(worker_main.time, "sleep", fake_sleep)
+    monkeypatch.setattr(worker_main, "get_redis", lambda: capture)
+
+    assert worker_main.process_job(job) == "requeued"
+    assert len(capture.jobs) == 1
+    assert capture.jobs[0][1]["attempts"] == 1
+    assert worker_main.process_job(capture.jobs[0][1]) == "requeued"
+    assert len(capture.jobs) == 2
+    assert capture.jobs[1][1]["attempts"] == 2
+    assert worker_main.process_job(capture.jobs[1][1]) == "failed"
+
+    assert len(calls) == 3, "expected initial attempt plus two bounded retries"
+    assert sleeps == [5, 30]
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "failed"
+    assert detail["error_message"] == OCR_UNAVAILABLE_MESSAGE
+    assert "ConnectionError" not in detail["error_message"]
+    assert detail["processed_at"] is not None
+    assert detail["ocr_raw_text"] is None
+    assert detail["lines"] == []
+
+
+def test_malformed_ocr_response_is_retried_as_provider_failure(db_engine, monkeypatch):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+
+    def malformed_ocr(_image_bytes):
+        raise json.JSONDecodeError("Expecting value", "<html>", 0)
+
+    class CaptureRedis:
+        def __init__(self):
+            self.jobs = []
+
+        def rpush(self, key, payload):
+            self.jobs.append((key, json.loads(payload)))
+            return 1
+
+    capture = CaptureRedis()
+    monkeypatch.setattr(worker_main, "run_ocr", malformed_ocr)
+    monkeypatch.setattr(worker_main.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(worker_main, "get_redis", lambda: capture)
+
+    assert worker_main.process_job(job) == "requeued"
+    assert len(capture.jobs) == 1
+    assert capture.jobs[0][1]["attempts"] == 1
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "processing"
+    assert detail["error_message"] is None
+
+
+def test_retry_enqueue_failure_marks_failed_instead_of_stranding(db_engine, monkeypatch):
+    import worker.main as worker_main
+    from app.receipt_errors import OCR_QUEUE_UNAVAILABLE_MESSAGE
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+
+    def failing_ocr(_image_bytes):
+        raise ConnectionError("ocr provider unavailable")
+
+    class FailingRedis:
+        def rpush(self, *args, **kwargs):
+            raise ConnectionError("redis unavailable")
+
+    monkeypatch.setattr(worker_main, "run_ocr", failing_ocr)
+    monkeypatch.setattr(worker_main.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(worker_main, "get_redis", lambda: FailingRedis())
+
+    assert worker_main.process_job(job) == "failed"
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "failed"
+    assert detail["error_message"] == OCR_QUEUE_UNAVAILABLE_MESSAGE
+    assert detail["processed_at"] is not None
+
+
+def test_empty_ocr_text_gets_clear_failure_after_bounded_retries(db_engine, monkeypatch):
+    import worker.main as worker_main
+    from app.receipt_errors import OCR_EMPTY_TEXT_MESSAGE
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+    job["attempts"] = 2  # final attempt: assert terminal copy without retrying
+
+    monkeypatch.setattr(
+        worker_main, "run_ocr",
+        lambda _image_bytes: {"raw_text": " \n", "fields": {}},
+    )
+    assert worker_main.process_job(job) == "failed"
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "failed"
+    assert detail["error_message"] == OCR_EMPTY_TEXT_MESSAGE
+
+
 # --- OCR failure path: worker stays alive ----------------------------------
 
 def test_ocr_failure_worker_stays_alive(db_engine):
@@ -427,7 +684,8 @@ def test_ocr_failure_worker_stays_alive(db_engine):
                 break
             time.sleep(2)
         assert status == "failed", f"receipt never failed (last={status})"
-        assert error and "not configured" in error.lower(), error
+        from app.receipt_errors import OCR_NOT_CONFIGURED_MESSAGE
+        assert error == OCR_NOT_CONFIGURED_MESSAGE, error
         assert proc.poll() is None, "worker died after the bad job"
     finally:
         proc.terminate()
