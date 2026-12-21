@@ -83,6 +83,40 @@ describe('NotificationsBell', () => {
       }
       if (url.startsWith('/api/v2/notifications')) {
         notificationRequests += 1
+        if (notificationRequests === 1) return Promise.resolve(jsonResponse([]))
+        return new Promise<Response>((resolve) => {
+          resolveOpenList = resolve
+        })
+      }
+      return Promise.resolve(jsonResponse(null, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<NotificationsBell />)
+    await waitFor(() => expect(notificationRequests).toBe(1))
+
+    fireEvent.click(screen.getByRole('button', { name: '通知' }))
+    expect(screen.getByLabelText('关闭通知')).toBeDefined()
+    await waitFor(() => expect(resolveOpenList).not.toBeNull())
+    fireEvent.click(screen.getByLabelText('关闭通知'))
+    resolveOpenList?.(jsonResponse([NOTIFICATION]))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v2/notifications/read'))).toBe(false)
+    expect(screen.getByText('1')).toBeDefined()
+  })
+
+  it('marks prefetched rows read even when the panel closes before refresh finishes', async () => {
+    let notificationRequests = 0
+    let resolveOpenList: ((response: Response) => void) | null = null
+    const fetchMock = vi.fn((url: string, _init?: RequestInit) => {
+      if (url.startsWith('/api/v2/notifications/read')) {
+        return Promise.resolve(jsonResponse([
+          { ...NOTIFICATION, status: 'read', read_at: '2026-11-22T09:00:00+08:00' },
+        ]))
+      }
+      if (url.startsWith('/api/v2/notifications')) {
+        notificationRequests += 1
         if (notificationRequests === 1) return Promise.resolve(jsonResponse([NOTIFICATION]))
         return new Promise<Response>((resolve) => {
           resolveOpenList = resolve
@@ -96,13 +130,15 @@ describe('NotificationsBell', () => {
     await waitFor(() => expect(screen.getByText('1')).toBeDefined())
 
     fireEvent.click(screen.getByRole('button', { name: '通知（1 条未读）' }))
-    expect(screen.getByLabelText('关闭通知')).toBeDefined()
-    await waitFor(() => expect(resolveOpenList).not.toBeNull())
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/v2/notifications/read'))).toHaveLength(1)
+    })
     fireEvent.click(screen.getByLabelText('关闭通知'))
     resolveOpenList?.(jsonResponse([NOTIFICATION]))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v2/notifications/read'))).toBe(false)
-    expect(screen.getByText('1')).toBeDefined()
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/v2/notifications/read'))).toHaveLength(1)
+    expect(screen.queryByText('1')).toBeNull()
+    expect(screen.getByRole('button', { name: '通知' })).toBeDefined()
   })
 })

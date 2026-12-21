@@ -33,6 +33,33 @@ const TYPE_LABELS: Record<AppNotification['type'], string> = {
   system: '系统',
 }
 
+const OPEN_STATUS_ORDER: Partial<Record<AppNotification['status'], number>> = {
+  sent: 0,
+  delivered: 1,
+  read: 2,
+}
+
+function mergeNotificationRows(
+  freshRows: AppNotification[],
+  previousRows: AppNotification[],
+): AppNotification[] {
+  const previousById = new Map(previousRows.map((row) => [row.id, row]))
+  return freshRows.map((fresh) => {
+    const previous = previousById.get(fresh.id)
+    if (!previous || !isOpenNotification(fresh)) return fresh
+    const freshOrder = OPEN_STATUS_ORDER[fresh.status] ?? -1
+    const previousOrder = OPEN_STATUS_ORDER[previous.status] ?? 99
+    if (previousOrder <= freshOrder) return fresh
+    return {
+      ...fresh,
+      status: previous.status,
+      response: previous.response,
+      read_at: previous.read_at,
+      responded_at: previous.responded_at,
+    }
+  })
+}
+
 export function NotificationsBell() {
   const animateRows = useAnimatedList<HTMLUListElement>()
   const [open, setOpen] = useState(false)
@@ -42,6 +69,8 @@ export function NotificationsBell() {
   const [actingId, setActingId] = useState<string | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const openRef = useRef(false)
+  const readPendingRef = useRef(new Set<string>())
+  const readSyncedRef = useRef(new Set<string>())
 
   const closePanel = useCallback(() => {
     openRef.current = false
@@ -65,7 +94,7 @@ export function NotificationsBell() {
         return []
       }
       const rows = await listNotifications(householdId, 20)
-      setItems(rows)
+      setItems((prev) => mergeNotificationRows(rows, prev))
       return rows
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载通知失败')
@@ -76,16 +105,26 @@ export function NotificationsBell() {
   }, [])
 
   const markVisibleRead = useCallback(async (rows: AppNotification[]) => {
-    const ids = rows.filter(isUnreadNotification).map((n) => n.id)
+    const ids = rows
+      .filter(isUnreadNotification)
+      .map((n) => n.id)
+      .filter((id) => !readPendingRef.current.has(id) && !readSyncedRef.current.has(id))
     if (!ids.length) return
+    ids.forEach((id) => readPendingRef.current.add(id))
     try {
       const updated = await markNotificationsRead(ids)
+      ids.forEach((id) => readSyncedRef.current.add(id))
       const byId = new Map(updated.map((n) => [n.id, n]))
-      setItems((prev) => prev.map((n) => byId.get(n.id) ?? n))
+      setItems((prev) => prev.map((n) => {
+        const fresh = byId.get(n.id)
+        return fresh ? mergeNotificationRows([fresh], [n])[0] : n
+      }))
       // Let the dashboard refresh its server-side unread count in this tab.
       window.dispatchEvent(new Event('imsf:notifications-seen'))
     } catch (err) {
       setError(err instanceof Error ? err.message : '已读状态同步失败，请稍后重试')
+    } finally {
+      ids.forEach((id) => readPendingRef.current.delete(id))
     }
   }, [])
 
@@ -105,6 +144,7 @@ export function NotificationsBell() {
     if (!open) {
       openRef.current = true
       setOpen(true)
+      void markVisibleRead(items)
       void load().then((rows) => {
         if (openRef.current) void markVisibleRead(rows)
       })
