@@ -77,14 +77,16 @@ const detail = (over: Partial<ReceiptDetailType>): ReceiptDetailType => ({
   ...over,
 })
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={client}>
-      <ReceiptDetail />
-      <DialogHost />
-    </QueryClientProvider>,
-  )
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <ReceiptDetail />
+        <DialogHost />
+      </QueryClientProvider>,
+    ),
+  }
 }
 
 let currentDetail: ReceiptDetailType
@@ -233,7 +235,9 @@ describe('Screen 03 — Needs Review', () => {
 
   it('reprocesses from review, clears the editable draft and shows processing', async () => {
     currentDetail = detail({ status: 'needs_review' })
-    renderPage()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries')
+    renderPage(client)
     expect(await screen.findByText('伊利纯牛奶 250ml')).toBeTruthy()
     fireEvent.click(screen.getByText('重新识别'))
     expect(await screen.findByText('重新识别这张小票？')).toBeTruthy()
@@ -245,6 +249,9 @@ describe('Screen 03 — Needs Review', () => {
         .filter((c) => String((c[0] as { url?: string }).url ?? '').includes('/reprocess'))
       expect(reprocessCalls).toHaveLength(1)
     })
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['receipts'] })
+    })
     expect(await screen.findByText('正在识别文字 (OCR)')).toBeTruthy()
     expect(useReviewDraftStore.getState().lines).toHaveLength(0)
   })
@@ -252,11 +259,16 @@ describe('Screen 03 — Needs Review', () => {
   it('confirms with line totals (not unit prices) and shows the success panel', async () => {
     currentDetail = detail({ status: 'needs_review' })
     confirmResponse = detail({ status: 'completed', inventory_created: 2 })
-    renderPage()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries')
+    renderPage(client)
     expect(await screen.findByText('确认并入库')).toBeTruthy()
     fireEvent.click(screen.getByText('确认并入库'))
     await waitFor(() => {
       expect(confirmCall()).toBeTruthy()
+    })
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['receipts'] })
     })
     expect(confirmCall()?.data).toEqual({
       base_line_ids: ['l-1', 'l-2'],

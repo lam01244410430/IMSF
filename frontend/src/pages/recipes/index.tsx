@@ -13,6 +13,7 @@ import TabBarHost from '../../components/TabBarHost'
 import Button from '../../ui/primitives/Button'
 import Icon from '../../ui/primitives/Icon'
 import Skeleton from '../../ui/primitives/Skeleton'
+import TextField from '../../ui/primitives/TextField'
 import { tokens } from '../../ui/tokens'
 import { useTabBarSelected } from '../../hooks/useTabBarSelected'
 import { useIsDesktop } from '../../hooks/useIsDesktop'
@@ -106,10 +107,16 @@ function RecipeCard({ recipe, desktop }: RecipeCardProps) {
 export default function Recipes() {
   useTabBarSelected(2)
   const isDesktop = useIsDesktop()
+  const [searchInput, setSearchInput] = useState('')
+  const [ingredientFilter, setIngredientFilter] = useState('')
   const query = useInfiniteQuery({
-    queryKey: ['recipes'],
+    queryKey: ['recipes', ingredientFilter],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => listRecipes({ limit: PAGE_SIZE, offset: pageParam }),
+    queryFn: ({ pageParam }) => listRecipes({
+      ...(ingredientFilter ? { ingredient: ingredientFilter } : {}),
+      limit: PAGE_SIZE,
+      offset: pageParam,
+    }),
     getNextPageParam: (lastPage) => {
       const nextOffset = lastPage.offset + lastPage.items.length
       return nextOffset < lastPage.total ? nextOffset : undefined
@@ -142,6 +149,47 @@ export default function Recipes() {
       <PageHeader title='菜谱' subtitle='看看大家用食材做了什么' />
       <OfflineBanner />
       <View style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <View
+          style={{
+            display: 'flex',
+            flexDirection: isDesktop ? 'row' : 'column',
+            alignItems: isDesktop ? 'flex-end' : 'stretch',
+            gap: 8,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <TextField
+              label='按食材搜索'
+              value={searchInput}
+              onChange={setSearchInput}
+              placeholder='按食材搜索，比如：鸡蛋'
+              maxLength={50}
+            />
+          </View>
+          <Button
+            variant='primary'
+            onClick={() => setIngredientFilter(searchInput.trim())}
+          >
+            搜索
+          </Button>
+        </View>
+        {ingredientFilter ? (
+          <View style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <Text style={{ fontSize: 13, color: tokens.color.onSurfaceVariant, flex: 1 }}>
+              食材：{ingredientFilter}
+            </Text>
+            <Button
+              variant='ghost'
+              size='small'
+              onClick={() => {
+                setSearchInput('')
+                setIngredientFilter('')
+              }}
+            >
+              清除筛选
+            </Button>
+          </View>
+        ) : null}
         {query.isLoading && showSkeleton ? (
           <>
             <Skeleton variant='block' width='100%' height={260} />
@@ -168,8 +216,10 @@ export default function Recipes() {
         ) : items.length === 0 ? (
           <EmptyState
             icon='image'
-            title='还没有菜谱'
-            body='第一批菜谱发布后，这里会显示大家可以参考的做法。'
+            title={ingredientFilter ? `没有找到使用「${ingredientFilter}」的菜谱` : '还没有菜谱'}
+            body={ingredientFilter
+              ? '试试其他食材，或清除筛选查看全部菜谱。'
+              : '第一批菜谱发布后，这里会显示大家可以参考的做法。'}
           />
         ) : (
           <>

@@ -6,6 +6,7 @@
  * ảnh gốc; completed/pending/processing trả 409.
  */
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { confirmDialog } from '../../ui/primitives/Dialog'
 import { showToast } from '../../ui/primitives/Toast'
 import { ApiError } from '../../services/errors'
@@ -14,6 +15,7 @@ import { useReviewDraftStore } from '../../store/reviewDraft'
 
 export function useReprocessReceipt(receiptId: string, refetch: () => void) {
   const [reprocessing, setReprocessing] = useState(false)
+  const queryClient = useQueryClient()
 
   const requestReprocess = async () => {
     const ok = await confirmDialog({
@@ -26,6 +28,7 @@ export function useReprocessReceipt(receiptId: string, refetch: () => void) {
     setReprocessing(true)
     try {
       await reprocessReceipt(receiptId)
+      void queryClient.invalidateQueries({ queryKey: ['receipts'] })
       if (useReviewDraftStore.getState().receiptId === receiptId) {
         // Giữ receiptId để effect init không hồi sinh line set cũ trong
         // khoảng chờ refetch; unmount ReviewForm vẫn clear như trước.

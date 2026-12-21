@@ -114,6 +114,43 @@ describe('Recipes tab', () => {
     expect(screen.getByText('第一页')).toBeTruthy()
   })
 
+  it('search theo ingredient gọi backend filter và clear quay về list đầy đủ', async () => {
+    mockList.mockImplementation(async (opts) => {
+      if (opts?.ingredient === '鸡蛋') return page([recipe('r-egg', '番茄炒蛋')], 1, 0)
+      return page([recipe('r-all', '鸡肉汤')], 1, 0)
+    })
+    renderRecipes()
+    expect(await screen.findByText('鸡肉汤')).toBeTruthy()
+
+    fireEvent.change(screen.getByPlaceholderText('按食材搜索，比如：鸡蛋'), {
+      target: { value: '鸡蛋' },
+    })
+    fireEvent.click(screen.getByText('搜索'))
+    expect(await screen.findByText('番茄炒蛋')).toBeTruthy()
+    expect(screen.queryByText('鸡肉汤')).toBeNull()
+    expect(screen.getByText('食材：鸡蛋')).toBeTruthy()
+    expect(mockList).toHaveBeenLastCalledWith({ ingredient: '鸡蛋', limit: 20, offset: 0 })
+
+    fireEvent.click(screen.getByText('清除筛选'))
+    expect(await screen.findByText('鸡肉汤')).toBeTruthy()
+    expect(screen.queryByText('食材：鸡蛋')).toBeNull()
+    expect(mockList).toHaveBeenLastCalledWith({ limit: 20, offset: 0 })
+  })
+
+  it('ingredient không khớp hiện trạng thái rỗng đúng tên filter', async () => {
+    mockList.mockImplementation(async (opts) => (
+      opts?.ingredient ? page([], 0, 0) : page([recipe('r-all', '鸡肉汤')], 1, 0)
+    ))
+    renderRecipes()
+    expect(await screen.findByText('鸡肉汤')).toBeTruthy()
+    fireEvent.change(screen.getByPlaceholderText('按食材搜索，比如：鸡蛋'), {
+      target: { value: '牛肉' },
+    })
+    fireEvent.click(screen.getByText('搜索'))
+    expect(await screen.findByText('没有找到使用「牛肉」的菜谱')).toBeTruthy()
+    expect(screen.getByText('试试其他食材，或清除筛选查看全部菜谱。')).toBeTruthy()
+  })
+
   it('empty state trung thực và không có CTA đăng recipe (posting deferred)', async () => {
     renderRecipes()
     expect(await screen.findByText('还没有菜谱')).toBeTruthy()
