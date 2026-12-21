@@ -149,7 +149,7 @@ function NotificationCard({ notification, disabled, pendingResponse, onRespond }
         </View>
       </View>
 
-      <Text style={{ fontSize: 15, lineHeight: 22, color: tokens.color.onSurface }}>{notificationText(notification)}</Text>
+      <Text style={{ fontSize: 15, lineHeight: '22px', color: tokens.color.onSurface }}>{notificationText(notification)}</Text>
       <Text style={{ fontSize: 12, color: tokens.color.onSurfaceVariant }}>
         {formatRelativeDate(notification.sent_at ?? notification.created_at)}
       </Text>
