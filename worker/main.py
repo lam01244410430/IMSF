@@ -261,7 +261,7 @@ def process_job(job: dict) -> str:
         # once, were requeued, and their retries would have skipped).
         # Single worker + BLPOP means no concurrent double-processing.
         allowed = ("pending", "failed", "processing") if attempts > 0 \
-            else ("pending",)
+            else ("pending", "failed")
         with engine.begin() as conn:
             stmt = text(
                 "UPDATE receipts SET status='processing', updated_at=now()"

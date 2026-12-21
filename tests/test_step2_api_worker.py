@@ -281,6 +281,46 @@ def test_lost_redis_reply_does_not_overwrite_worker_progress(db_engine, monkeypa
     assert detail["error_message"] is None
 
 
+def test_accepted_job_with_lost_redis_reply_still_processes_failed_upload(
+        db_engine, monkeypatch):
+    import app.api.receipts as receipts_api
+    import worker.main as worker_main
+
+    class AcceptedLostReplyRedis:
+        def __init__(self):
+            self.jobs = []
+
+        def set(self, *args, **kwargs):
+            return True
+
+        def rpush(self, key, payload):
+            self.jobs.append((key, json.loads(payload)))
+            raise ConnectionError("reply lost after Redis accepted the job")
+
+    redis_client = AcceptedLostReplyRedis()
+    monkeypatch.setattr(receipts_api, "get_redis", lambda: redis_client)
+    monkeypatch.setenv("OCR_PROVIDER", "mock")
+    monkeypatch.setattr(worker_main, "parse_receipt_text",
+                        lambda *a, **k: json.loads(json.dumps(CANNED_PARSED)))
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "failed"
+    rid = r.json()["id"]
+    assert len(redis_client.jobs) == 1
+
+    # The upload fallback marked the receipt failed because it could not know
+    # Redis had accepted the job. The queued job must still be allowed to
+    # recover that receipt; otherwise the accepted job is silently discarded.
+    job = redis_client.jobs[0][1]
+    assert worker_main.process_job(job) == "completed"
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "completed"
+    assert len(detail["lines"]) == 4
+    assert detail["inventory_created"] == 4
+
+
 def test_image_403_other_household(db_engine):
     hid = mk_household()
     r = upload_fixture(hid)
