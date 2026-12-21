@@ -7,7 +7,9 @@ import { STORAGE_KEYS } from './auth'
 import {
   canRespondNotification,
   isOpenNotification,
+  isUnreadNotification,
   listNotifications,
+  markNotificationsRead,
   notificationStatusText,
   notificationText,
   respondNotification,
@@ -28,6 +30,7 @@ const notification: AppNotification = {
   sent_at: '2026-12-20T08:00:00Z',
   responded_at: null,
   created_at: '2026-12-20T08:00:00Z',
+  read_at: null,
 }
 
 beforeEach(() => {
@@ -45,6 +48,18 @@ describe('notifications API paths', () => {
     expect(url).toContain('household_id=h-1')
     expect(url).toContain('limit=20')
     expect(url).toContain('offset=40')
+  })
+
+  it('markNotificationsRead: POST batch ids', async () => {
+    taroMock.request.mockResolvedValue({ statusCode: 200, data: [{ ...notification, status: 'read' }] })
+    await markNotificationsRead(['n-1'])
+    expect(taroMock.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'POST',
+        url: expect.stringContaining('/api/v2/notifications/read'),
+        data: { ids: ['n-1'] },
+      }),
+    )
   })
 
   it('respondNotification: POST response + days', async () => {
@@ -66,6 +81,10 @@ describe('notification display helpers', () => {
     expect(isOpenNotification({ status: 'delivered' })).toBe(true)
     expect(isOpenNotification({ status: 'read' })).toBe(true)
     expect(isOpenNotification({ status: 'responded' })).toBe(false)
+    expect(isUnreadNotification({ status: 'sent' })).toBe(true)
+    expect(isUnreadNotification({ status: 'delivered' })).toBe(true)
+    expect(isUnreadNotification({ status: 'read' })).toBe(false)
+    expect(isUnreadNotification({ status: 'responded' })).toBe(false)
     expect(canRespondNotification(notification)).toBe(true)
     expect(canRespondNotification({ ...notification, type: 'maintenance_reminder' })).toBe(false)
     expect(canRespondNotification({ ...notification, status: 'responded' })).toBe(false)
@@ -85,9 +104,10 @@ describe('notification display helpers', () => {
     expect(notificationText({ ...notification, type: 'system', payload_json: null })).toBe('系统通知')
   })
 
-  it('status text không bịa read state; responded kèm response thật', () => {
-    expect(notificationStatusText(notification)).toBe('待处理')
-    expect(notificationStatusText({ ...notification, status: 'read' })).toBe('待处理')
+  it('status text phản ánh read/unread server thật; responded kèm response', () => {
+    expect(notificationStatusText(notification)).toBe('未读')
+    expect(notificationStatusText({ ...notification, status: 'delivered' })).toBe('未读')
+    expect(notificationStatusText({ ...notification, status: 'read' })).toBe('已读')
     expect(notificationStatusText({ ...notification, status: 'failed' })).toBe('失败')
     expect(notificationStatusText({ ...notification, status: 'responded', response: 'used_up' })).toBe('已处理 · 已用完')
     expect(notificationStatusText({ ...notification, status: 'responded', response: 'extended' })).toBe('已处理 · 再放三天')

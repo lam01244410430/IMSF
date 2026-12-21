@@ -42,10 +42,10 @@
  *   transaction}` (`transaction` null when no cost; cost=0 logs cost 0
  *   with NO ledger row — transactions.amount has a CHECK > 0).
  * - GET /notifications?household_id → newest first; POST
- *   /notifications/{id}/respond `{response: 'used_up' | 'extended',
- *   days?}` — only open lazy_tracking notifications, else 409. There
- *   is NO mark-as-read endpoint: the bell tracks "seen" client-side
- *   in localStorage (see NotificationsBell).
+ *   /notifications/read `{ids}` marks sent/delivered rows read
+ *   idempotently; POST /notifications/{id}/respond `{response:
+ *   'used_up' | 'extended', days?}` — only open lazy_tracking
+ *   notifications (sent/delivered/read), else 409.
  * - GET /households → `[{id, name, default_currency, timezone, locale,
  *   created_at, role}]`.
  */
@@ -334,11 +334,17 @@ export interface AppNotification {
   sent_at: string | null
   responded_at: string | null
   created_at: string | null
+  read_at: string | null
 }
 
 /** Open = can still be responded to (sent/delivered/read). */
 export function isOpenNotification(n: AppNotification): boolean {
   return n.status === 'sent' || n.status === 'delivered' || n.status === 'read'
+}
+
+/** Unread = still open and not yet marked read on the server. */
+export function isUnreadNotification(n: AppNotification): boolean {
+  return n.status === 'sent' || n.status === 'delivered'
 }
 
 /** The notification text the backend stored (payload.message / title). */
@@ -644,6 +650,19 @@ export function listNotifications(householdId: string, limit = 20): Promise<AppN
     offset: '0',
   })
   return apiGetJson<AppNotification[]>(`/api/v2/notifications?${q.toString()}`)
+}
+
+export async function markNotificationsRead(ids: string[]): Promise<AppNotification[]> {
+  const res = await apiFetch('/api/v2/notifications/read', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  })
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { detail?: string } | null
+    throw new Error(typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`)
+  }
+  return (await res.json()) as AppNotification[]
 }
 
 export async function respondNotification(

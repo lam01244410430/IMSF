@@ -1,6 +1,10 @@
 """Notification endpoints (Phase 2 design §5.1, §5.2, §6.2, §5.4).
 
 - GET /api/v2/notifications: household-scoped list, newest first.
+- POST /api/v2/notifications/read: idempotently mark recipient rows
+  sent/delivered as read. read remains open/actionable; terminal
+  responded/failed rows are returned unchanged so cross-device races do
+  not become user-facing errors.
 - POST /api/v2/notifications/{id}/respond: Lazy Tracking 1-tap
   (§6.2). Only when type='lazy_tracking' and status is open
   (sent/delivered/read); otherwise 409. In ONE DB transaction the
@@ -15,8 +19,8 @@ import uuid
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import text
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import bindparam, text
 
 from app.api.fridge import _household_today
 from app.auth import Identity, require_auth, require_household_member_403
@@ -32,7 +36,8 @@ RESPONSES = ("used_up", "extended")
 
 _NOTIFICATION_COLS = (
     "id, user_id, household_id, type, ref_type, ref_id, channel,"
-    " payload_json, status, response, sent_at, responded_at, created_at"
+    " payload_json, status, response, sent_at, responded_at, created_at,"
+    " read_at"
 )
 
 
@@ -47,7 +52,14 @@ def _notification_row(row) -> dict:
         "sent_at": row[10].isoformat() if row[10] else None,
         "responded_at": row[11].isoformat() if row[11] else None,
         "created_at": row[12].isoformat() if row[12] else None,
+        "read_at": row[13].isoformat() if row[13] else None,
     }
+
+
+class NotificationMarkRead(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
 
 
 class NotificationRespond(BaseModel):
@@ -94,6 +106,39 @@ def list_notifications(household_id: uuid.UUID = Query(...),
                   " LIMIT :lim OFFSET :off")
         rows = conn.execute(text(query), params).all()
     return [_notification_row(r) for r in rows]
+
+
+@router.post("/read")
+def mark_notifications_read(body: NotificationMarkRead,
+                            ident: Identity = Depends(require_auth)):
+    engine = get_engine()
+    with engine.begin() as conn:
+        select_stmt = text(
+            f"SELECT {_NOTIFICATION_COLS} FROM notifications WHERE id IN :ids"
+        ).bindparams(bindparam("ids", expanding=True))
+        rows_by_id = {
+            row[0]: row
+            for row in conn.execute(select_stmt, {"ids": body.ids}).all()
+        }
+        for notification_id in body.ids:
+            if notification_id not in rows_by_id:
+                raise HTTPException(status_code=404,
+                                    detail="Notification not found")
+            require_household_member_403(
+                uuid.UUID(str(rows_by_id[notification_id][2])), ident)
+        update_stmt = text(
+            "UPDATE notifications"
+            " SET status='read', read_at=COALESCE(read_at, now())"
+            " WHERE id IN :ids"
+            " AND status IN ('sent', 'delivered', 'read')"
+        ).bindparams(bindparam("ids", expanding=True))
+        conn.execute(update_stmt, {"ids": body.ids})
+        rows_by_id = {
+            row[0]: row
+            for row in conn.execute(select_stmt, {"ids": body.ids}).all()
+        }
+    return [_notification_row(rows_by_id[notification_id])
+            for notification_id in body.ids]
 
 
 @router.post("/{notification_id}/respond")

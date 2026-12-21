@@ -849,6 +849,75 @@ def test_notifications_list_filters(db_engine):
                       headers=other).status_code == 403
 
 
+def test_mark_notifications_read_is_idempotent_and_keeps_open_semantics(db_engine):
+    hid = mk_household()
+    today = today_shanghai()
+    item = seed_item(db_engine, hid, PORK, 1, "kg", today)
+    eq = seed_equipment(db_engine, hid, today)
+    lazy_id = seed_notification(db_engine, hid, "lazy_tracking",
+                                "inventory_item", item, status="sent")
+    maint_id = seed_notification(db_engine, hid, "maintenance_reminder",
+                                 "equipment", eq, status="delivered")
+
+    r = client.post("/api/v2/notifications/read",
+                    json={"ids": [str(lazy_id), str(maint_id)]},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    assert [row["id"] for row in rows] == [str(lazy_id), str(maint_id)]
+    assert {row["status"] for row in rows} == {"read"}
+    assert all(row["read_at"] for row in rows)
+    first_read_at = {row["id"]: row["read_at"] for row in rows}
+
+    # Repeating the same batch is a no-op, including the original read_at.
+    r = client.post("/api/v2/notifications/read",
+                    json={"ids": [str(lazy_id), str(maint_id)]},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert {row["id"]: row["read_at"] for row in r.json()} == first_read_at
+
+    # read is still an open status: Lazy Tracking can be responded to after
+    # the reminder has been marked as read on another device.
+    r = client.post(f"/api/v2/notifications/{lazy_id}/respond",
+                    json={"response": "used_up"}, headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "responded"
+    assert r.json()["read_at"] == first_read_at[str(lazy_id)]
+
+
+def test_mark_notifications_read_leaves_terminal_rows_and_validates_access(db_engine):
+    hid = mk_household()
+    today = today_shanghai()
+    eq = seed_equipment(db_engine, hid, today)
+    terminal_id = seed_notification(db_engine, hid, "maintenance_reminder",
+                                    "equipment", eq, status="sent")
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE notifications SET status='responded',"
+                 " response='used_up', responded_at=now() WHERE id=:nid"),
+            {"nid": terminal_id},
+        )
+
+    r = client.post("/api/v2/notifications/read",
+                    json={"ids": [str(terminal_id)]},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert r.json()[0]["status"] == "responded"
+    assert r.json()[0]["read_at"] is None
+
+    missing = uuid.uuid4()
+    assert client.post("/api/v2/notifications/read",
+                       json={"ids": [str(missing)]},
+                       headers=SERVICE_HEADERS).status_code == 404
+    other = other_user_headers(db_engine)
+    assert client.post("/api/v2/notifications/read",
+                       json={"ids": [str(terminal_id)]},
+                       headers=other).status_code == 403
+    assert client.post("/api/v2/notifications/read",
+                       json={"ids": []},
+                       headers=SERVICE_HEADERS).status_code == 422
+
+
 def test_respond_validation(db_engine):
     hid = mk_household()
     today = today_shanghai()

@@ -4,18 +4,20 @@
  * Lazy Tracking respond actions (已用完 / 再放三天) inline for open
  * lazy_tracking items.
  *
- * Honest limitation: the backend has NO mark-as-read endpoint, so
- * "read on open" is tracked client-side only — notification ids seen
- * in this browser are stored in localStorage (`imsf2.notifications_seen`)
- * and no longer counted as unread. The server state is untouched.
+ * Read state is server-side: opening the panel marks the visible
+ * sent/delivered rows read through POST /notifications/read, so badges and
+ * dashboard unread counts stay in sync across devices. read rows remain
+ * open/actionable until the Lazy Tracking respond endpoint closes them.
  */
 import { useAnimatedList } from '../lib/use-animated-list'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getStoredHouseholdId } from '../lib/auth'
 import {
   isOpenNotification,
+  isUnreadNotification,
   listHouseholds,
   listNotifications,
+  markNotificationsRead,
   notificationText,
   respondNotification,
   type AppNotification,
@@ -24,40 +26,38 @@ import { formatRelativeDate } from '../lib/format'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { OverlayMotion, OverlayPresence } from './OverlayMotion'
 
-const SEEN_KEY = 'imsf2.notifications_seen'
-
-function loadSeen(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(SEEN_KEY)
-    const arr = raw ? (JSON.parse(raw) as unknown) : []
-    return new Set(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string') : [])
-  } catch {
-    return new Set()
-  }
-}
-
-/**
- * Read-only view of the same "seen" set, for the dashboard's unread
- * count — the dashboard never writes it (only the bell marks as seen,
- * when its panel opens).
- */
-export function loadSeenNotificationIds(): Set<string> {
-  return loadSeen()
-}
-
-function saveSeen(seen: Set<string>): void {
-  try {
-    window.localStorage.setItem(SEEN_KEY, JSON.stringify([...seen]))
-  } catch {
-    // ignore — badge just stays unread
-  }
-}
-
 const TYPE_LABELS: Record<AppNotification['type'], string> = {
   expiry_reminder: '过期提醒',
   lazy_tracking: '快过期',
   maintenance_reminder: '保养提醒',
   system: '系统',
+}
+
+const OPEN_STATUS_ORDER: Partial<Record<AppNotification['status'], number>> = {
+  sent: 0,
+  delivered: 1,
+  read: 2,
+}
+
+function mergeNotificationRows(
+  freshRows: AppNotification[],
+  previousRows: AppNotification[],
+): AppNotification[] {
+  const previousById = new Map(previousRows.map((row) => [row.id, row]))
+  return freshRows.map((fresh) => {
+    const previous = previousById.get(fresh.id)
+    if (!previous || !isOpenNotification(fresh)) return fresh
+    const freshOrder = OPEN_STATUS_ORDER[fresh.status] ?? -1
+    const previousOrder = OPEN_STATUS_ORDER[previous.status] ?? 99
+    if (previousOrder <= freshOrder) return fresh
+    return {
+      ...fresh,
+      status: previous.status,
+      response: previous.response,
+      read_at: previous.read_at,
+      responded_at: previous.responded_at,
+    }
+  })
 }
 
 export function NotificationsBell() {
@@ -66,13 +66,22 @@ export function NotificationsBell() {
   const [items, setItems] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [seen, setSeen] = useState<Set<string>>(() => loadSeen())
   const [actingId, setActingId] = useState<string | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const openRef = useRef(false)
+  const readPendingRef = useRef(new Set<string>())
+  const readSyncedRef = useRef(new Set<string>())
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+  const closePanel = useCallback(() => {
+    openRef.current = false
+    setOpen(false)
+  }, [])
+
+  const load = useCallback(async (showLoading = true): Promise<AppNotification[]> => {
+    if (showLoading) {
+      setLoading(true)
+      setError(null)
+    }
     try {
       const stored = getStoredHouseholdId()
       let householdId = stored
@@ -82,55 +91,78 @@ export function NotificationsBell() {
       }
       if (!householdId) {
         setItems([])
-        return
+        return []
       }
-      setItems(await listNotifications(householdId, 20))
+      const rows = await listNotifications(householdId, 20)
+      setItems((prev) => mergeNotificationRows(rows, prev))
+      return rows
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载通知失败')
+      return []
     } finally {
-      setLoading(false)
+      if (showLoading) setLoading(false)
     }
   }, [])
 
-  // Mark-as-read on open (client-side only — see header comment).
+  const markVisibleRead = useCallback(async (rows: AppNotification[]) => {
+    const ids = rows
+      .filter(isUnreadNotification)
+      .map((n) => n.id)
+      .filter((id) => !readPendingRef.current.has(id) && !readSyncedRef.current.has(id))
+    if (!ids.length) return
+    ids.forEach((id) => readPendingRef.current.add(id))
+    try {
+      const updated = await markNotificationsRead(ids)
+      ids.forEach((id) => readSyncedRef.current.add(id))
+      const byId = new Map(updated.map((n) => [n.id, n]))
+      setItems((prev) => prev.map((n) => {
+        const fresh = byId.get(n.id)
+        return fresh ? mergeNotificationRows([fresh], [n])[0] : n
+      }))
+      // Let the dashboard refresh its server-side unread count in this tab.
+      window.dispatchEvent(new Event('imsf:notifications-seen'))
+    } catch {
+      setError('已读状态同步失败，请稍后重试')
+    } finally {
+      ids.forEach((id) => readPendingRef.current.delete(id))
+    }
+  }, [])
+
+  // Load once before the first open so the badge reflects server unread
+  // state instead of staying empty until the user already opened the panel.
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void load(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [load])
+
   const toggle = () => {
     if (!open) {
-      void load()
+      openRef.current = true
       setOpen(true)
+      void markVisibleRead(items)
+      void load().then((rows) => {
+        if (openRef.current) void markVisibleRead(rows)
+      })
     } else {
-      setOpen(false)
+      closePanel()
     }
   }
 
   useEffect(() => {
     if (!open) return
-    // Everything currently listed counts as seen once the panel is open.
-    const next = new Set(seen)
-    let changed = false
-    for (const n of items) {
-      if (!next.has(n.id)) {
-        next.add(n.id)
-        changed = true
-      }
-    }
-    if (changed) {
-      setSeen(next)
-      saveSeen(next)
-      // Tell the dashboard (same tab) the seen set changed so its
-      // unread count + list update live — same-tab localStorage
-      // writes do not fire a `storage` event. Event name shared
-      // with Dashboard.tsx (fix round: defect 4).
-      window.dispatchEvent(new Event('imsf:notifications-seen'))
-    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key === 'Escape') closePanel()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, items])
+  }, [open, closePanel])
 
-  const unread = items.filter((n) => isOpenNotification(n) && !seen.has(n.id)).length
+  const unread = items.filter(isUnreadNotification).length
 
   const respond = async (n: AppNotification, response: 'used_up' | 'extended') => {
     setActingId(n.id)
@@ -182,7 +214,7 @@ export function NotificationsBell() {
             type="button"
             className="notif-backdrop"
             aria-label="关闭通知"
-            onClick={() => setOpen(false)}
+            onClick={closePanel}
           />
           <OverlayMotion className="notif-panel" role="dialog" aria-label="通知">
             <div className="notif-panel-head">

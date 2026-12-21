@@ -1,11 +1,9 @@
 /**
  * Notifications API — in-app notification channel (Phase 2 design §5/§6).
  *
- * Backend không có mark-as-read endpoint; page Mini Program vì vậy chỉ hiện
- * trạng thái server thật, không tự gán "đã đọc" lên server. Lazy Tracking
- * respond chỉ hợp lệ khi type='lazy_tracking' và status còn open
- * (sent/delivered/read); backend trả 409 khi đã responded hoặc item linked
- * đã consumed.
+ * Backend expose list + batch mark-read + respond Lazy Tracking. Trạng thái
+ * read nằm trên server nên đồng bộ giữa các thiết bị; read vẫn là trạng thái
+ * open/actionable cho tới khi respond đóng reminder.
  */
 import { request } from './http'
 
@@ -27,6 +25,7 @@ export interface AppNotification {
   sent_at: string | null
   responded_at: string | null
   created_at: string | null
+  read_at: string | null
 }
 
 export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
@@ -53,6 +52,13 @@ export function listNotifications(
   return request<AppNotification[]>(`/notifications?${q.toString()}`)
 }
 
+export function markNotificationsRead(ids: string[]): Promise<AppNotification[]> {
+  return request<AppNotification[]>('/notifications/read', {
+    method: 'POST',
+    body: { ids },
+  })
+}
+
 export function respondNotification(
   notificationId: string,
   response: NotificationResponse,
@@ -67,6 +73,11 @@ export function respondNotification(
 /** Open = backend còn cho respond Lazy Tracking (sent/delivered/read). */
 export function isOpenNotification(notification: Pick<AppNotification, 'status'>): boolean {
   return notification.status === 'sent' || notification.status === 'delivered' || notification.status === 'read'
+}
+
+/** Unread = open và chưa được mark-read trên server. */
+export function isUnreadNotification(notification: Pick<AppNotification, 'status'>): boolean {
+  return notification.status === 'sent' || notification.status === 'delivered'
 }
 
 export function canRespondNotification(notification: AppNotification): boolean {
@@ -104,5 +115,6 @@ export function notificationStatusText(notification: AppNotification): string {
     return '已处理'
   }
   if (notification.status === 'failed') return '失败'
-  return '待处理'
+  if (notification.status === 'read') return '已读'
+  return '未读'
 }

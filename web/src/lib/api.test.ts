@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getSpendingSummary,
   listTransactions,
+  markNotificationsRead,
   respondNotification,
 } from './api'
 
@@ -74,6 +75,18 @@ describe('spending currency separation', () => {
     await listTransactions(HOUSEHOLD, { currency: 'EUR' })
     const url = new URL(calls[0], 'http://localhost')
     expect(url.searchParams.get('currency')).toBe('EUR')
+  })
+
+  it('markNotificationsRead posts the batch idempotently', async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      calls.push(url)
+      expect(init?.method).toBe('POST')
+      return Promise.resolve(jsonResponse([{ id: 'n1', status: 'read' }]))
+    })
+    await markNotificationsRead(['n1', 'n2'])
+    expect(calls[0]).toBe('/api/v2/notifications/read')
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as { ids: string[] }
+    expect(body).toEqual({ ids: ['n1', 'n2'] })
   })
 
   it('respondNotification posts used_up / extended with days=3', async () => {

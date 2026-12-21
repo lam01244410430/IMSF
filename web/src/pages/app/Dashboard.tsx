@@ -14,14 +14,11 @@
  * transactions show each row in its own currency. Never summed
  * across currencies (P2-06 rule).
  *
- * Notifications widget decision (no notifications page, no
- * mark-as-read endpoint): the widget is non-navigating. The unread
- * count AND the list reuse the bell's client-side "seen" set
- * (localStorage `imsf2.notifications_seen`, see NotificationsBell):
- * the list shows the latest 2 *unread* notifications, not merely
- * open ones. The seen set is re-read whenever notifications reload
- * and whenever the bell marks items seen (window event
- * `imsf:notifications-seen`).
+ * Notifications widget decision (no notifications page): the widget is
+ * non-navigating. Unread means server status sent/delivered; read is an
+ * open but already-seen state shared across devices. The list shows the
+ * latest 2 unread notifications. The bell marks rows read when opened and
+ * dispatches `imsf:notifications-seen` so this widget refetches them.
  *
  * Maintenance widget decision (from the Maintenance page pattern):
  * equipments with no next_maintenance_date are skipped; overdue ones
@@ -43,7 +40,7 @@ import {
   consumeFridgeItem,
   extendFridgeItem,
   getSpendingSummary,
-  isOpenNotification,
+  isUnreadNotification,
   listEquipments,
   listFridge,
   listNotifications,
@@ -57,7 +54,6 @@ import {
   type TransactionCategory,
   type TransactionType,
 } from '../../lib/api'
-import { loadSeenNotificationIds } from '../../components/NotificationsBell'
 import { NumberTicker } from '../../components/magic-ui/NumberTicker'
 import { loadMaxMotionFeatures } from '../../lib/load-motion-features'
 import { PageMotion } from '../../components/PageMotion'
@@ -237,7 +233,6 @@ export function DashboardPage() {
   const [loaded, setLoaded] = useState(false)
   const [actingId, setActingId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [seenIds, setSeenIds] = useState<Set<string>>(() => loadSeenNotificationIds())
   const [expiringList] = useAutoAnimate<HTMLUListElement>({ duration: 180 })
 
   const month = currentMonth(timezone)
@@ -289,10 +284,6 @@ export function DashboardPage() {
       if (no.status === 'fulfilled') {
         setNotifications(no.value)
         setNotificationsError(null)
-        // The bell marks notifications seen client-side; re-read the
-        // set whenever notifications reload so count and list stay
-        // in sync (fix round: defect 4).
-        setSeenIds(loadSeenNotificationIds())
       } else {
         setNotificationsError(
           no.reason instanceof Error ? no.reason.message : loadErrorText,
@@ -306,14 +297,23 @@ export function DashboardPage() {
     loadAll()
   }, [loadAll])
 
-  // The bell marks notifications seen when its panel opens; re-read
-  // the client-side seen set so the unread count + list update live
-  // (fix round: defect 4). Event name shared with NotificationsBell.
+  // The bell marks rows read on the server when its panel opens; refetch
+  // notifications so the unread count + list update live in this tab.
   useEffect(() => {
-    const onSeen = () => setSeenIds(loadSeenNotificationIds())
+    const onSeen = () => {
+      if (!household) return
+      void listNotifications(household.id, 20)
+        .then((rows) => {
+          setNotifications(rows)
+          setNotificationsError(null)
+        })
+        .catch((err: unknown) => {
+          setNotificationsError(err instanceof Error ? err.message : loadErrorText)
+        })
+    }
     window.addEventListener('imsf:notifications-seen', onSeen)
     return () => window.removeEventListener('imsf:notifications-seen', onSeen)
-  }, [])
+  }, [household, loadErrorText])
 
   const reloadFridge = useCallback(() => {
     if (!household) return
@@ -353,8 +353,7 @@ export function DashboardPage() {
     counts[expiryGroup(item)] += 1
   }
   const upcoming = upcomingEquipments(equipments)
-  const openNotifications = notifications.filter((n) => isOpenNotification(n))
-  const unread = openNotifications.filter((n) => !seenIds.has(n.id))
+  const unread = notifications.filter((n) => isUnreadNotification(n))
   const latestUnread = unread.slice(0, 2)
 
   const spendingTotal = spending?.total ?? 0

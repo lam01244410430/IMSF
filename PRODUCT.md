@@ -125,11 +125,11 @@ Around that core, IMSF provides:
   soon (Lazy Tracking 1-tap 已用完 / 再放三天), recent transactions
   (8), quick actions, fridge counts, upcoming maintenance (dated
   only, overdue first), unread notifications. The notifications
-  widget is non-navigating — there is no notifications page and no
-  mark-as-read endpoint; the unread count reuses the bell's
-  client-side "seen" set (`imsf2.notifications_seen`) and the hint
-  points at the topbar bell. Every widget has an honest empty state
-  for a new household. Layout: desktop 12-column grid (8+4 / 8+4 /
+  widget is non-navigating — there is no web notifications page. Unread
+  is server-side (`sent`/`delivered`); opening the topbar bell marks
+  visible rows `read` through the batch notification API so the count
+  syncs across devices, while `read` rows remain open/actionable. Every
+  widget has an honest empty state for a new household. Layout: desktop 12-column grid (8+4 / 8+4 /
   4+4+4), mobile 1 column, quick actions a 2×2 grid. Hero image:
   `web/public/dashboard-hero.png` — the 1280 light screenshot from
   the Phase B verification session (milk row visible, chip 还剩 2 天).
