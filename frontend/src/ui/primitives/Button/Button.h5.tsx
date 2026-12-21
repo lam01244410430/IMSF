@@ -24,6 +24,7 @@ export default function Button(props: ButtonProps) {
       color={color}
       size={size}
       fullWidth={block}
+      style={{ minWidth: '44px', minHeight: '44px' }}
       loading={loading}
       disabled={disabled}
       onClick={() => onClick?.()}
