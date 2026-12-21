@@ -225,13 +225,22 @@ async def upload_receipt(
         log.error("receipt=%s initial queue enqueue failed: %s",
                   receipt_id, exc)
         with engine.begin() as conn:
-            conn.execute(
+            updated = conn.execute(
                 text("UPDATE receipts SET status='failed',"
                      " error_message=:msg, processed_at=now(),"
-                     " updated_at=now() WHERE id=:rid"),
+                     " updated_at=now() WHERE id=:rid AND status='pending'"),
                 {"msg": OCR_QUEUE_UNAVAILABLE_MESSAGE, "rid": receipt_id},
-            )
-        return {"id": str(receipt_id), "status": "failed"}
+            ).rowcount
+            current_status = "failed"
+            if not updated:
+                # Redis can lose the reply after accepting the job. If the
+                # worker already moved the receipt beyond pending, keep that
+                # newer state instead of overwriting it as failed.
+                current_status = conn.execute(
+                    text("SELECT status FROM receipts WHERE id=:rid"),
+                    {"rid": receipt_id},
+                ).scalar_one()
+        return {"id": str(receipt_id), "status": current_status}
     return {"id": str(receipt_id), "status": "pending"}
 
 

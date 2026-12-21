@@ -253,6 +253,34 @@ def test_upload_queue_failure_marks_failed_without_losing_receipt(db_engine, mon
     assert _pop_receipt_job(rid)["receipt_id"] == rid
 
 
+def test_lost_redis_reply_does_not_overwrite_worker_progress(db_engine, monkeypatch):
+    import app.api.receipts as receipts_api
+
+    class LostReplyRedis:
+        def set(self, *args, **kwargs):
+            return True
+
+        def rpush(self, _key, payload):
+            job = json.loads(payload)
+            with db_engine.begin() as conn:
+                conn.execute(
+                    text("UPDATE receipts SET status='completed'"
+                         " WHERE id=:rid"),
+                    {"rid": uuid.UUID(job["receipt_id"])},
+                )
+            raise ConnectionError("reply lost after Redis accepted the job")
+
+    monkeypatch.setattr(receipts_api, "get_redis", lambda: LostReplyRedis())
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "completed"
+    rid = r.json()["id"]
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "completed"
+    assert detail["error_message"] is None
+
+
 def test_image_403_other_household(db_engine):
     hid = mk_household()
     r = upload_fixture(hid)
