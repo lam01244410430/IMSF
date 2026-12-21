@@ -29,19 +29,29 @@ const FILTERS: { key: Filter; label: string }[] = [
 export default function Receipts() {
   const householdId = useSessionStore((s) => s.currentHouseholdId)
   const [filter, setFilter] = useState<Filter>('all')
-  // Backend chỉ lọc đúng một status (§5.1 API) — chip「处理中」gộp cả
-  // pending + processing nên lọc ở client (limit 20, GĐ1).
+  // Giống web: lọc phía server thay vì chỉ lọc trong trang đầu. Chip
+  // 「处理中」gộp pending + processing bằng hai query rồi merge newest-first.
   const query = useQuery({
-    queryKey: ['receipts', householdId, 'all'],
-    queryFn: () => listReceipts(householdId as string, { limit: 20 }),
+    queryKey: ['receipts', householdId, filter],
+    queryFn: async () => {
+      if (!householdId) return []
+      if (filter === 'processing') {
+        const [pending, processing] = await Promise.all([
+          listReceipts(householdId, { status: 'pending', limit: 50 }),
+          listReceipts(householdId, { status: 'processing', limit: 50 }),
+        ])
+        return [...pending, ...processing].sort((a, b) =>
+          (b.created_at ?? '').localeCompare(a.created_at ?? ''),
+        )
+      }
+      return listReceipts(householdId, {
+        ...(filter === 'all' ? {} : { status: filter }),
+        limit: 50,
+      })
+    },
     enabled: Boolean(householdId),
   })
-  const filtered =
-    filter === 'all'
-      ? query.data ?? []
-      : (query.data ?? []).filter((r) =>
-          filter === 'processing' ? r.status === 'pending' || r.status === 'processing' : r.status === filter,
-        )
+  const filtered = query.data ?? []
 
   // Skeleton chỉ hiện khi load lần đầu >300ms (§7.2).
   const [showSkeleton, setShowSkeleton] = useState(false)
