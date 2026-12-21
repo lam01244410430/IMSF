@@ -121,8 +121,8 @@ export function NotificationsBell() {
       }))
       // Let the dashboard refresh its server-side unread count in this tab.
       window.dispatchEvent(new Event('imsf:notifications-seen'))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '已读状态同步失败，请稍后重试')
+    } catch {
+      setError('已读状态同步失败，请稍后重试')
     } finally {
       ids.forEach((id) => readPendingRef.current.delete(id))
     }

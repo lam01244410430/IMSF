@@ -141,4 +141,23 @@ describe('NotificationsBell', () => {
     expect(screen.queryByText('1')).toBeNull()
     expect(screen.getByRole('button', { name: '通知' })).toBeDefined()
   })
+
+  it('shows a localized read-sync failure without clearing unread state', async () => {
+    const fetchMock = vi.fn((url: string, _init?: RequestInit) => {
+      if (url.startsWith('/api/v2/notifications/read')) {
+        return Promise.resolve(jsonResponse({}, 500))
+      }
+      if (url.startsWith('/api/v2/notifications')) return Promise.resolve(jsonResponse([NOTIFICATION]))
+      return Promise.resolve(jsonResponse(null, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<NotificationsBell />)
+    await waitFor(() => expect(screen.getByText('1')).toBeDefined())
+
+    fireEvent.click(screen.getByRole('button', { name: '通知（1 条未读）' }))
+    expect(await screen.findByText('已读状态同步失败，请稍后重试')).toBeDefined()
+    expect(screen.queryByText('Request failed (500)')).toBeNull()
+    expect(screen.getByText('1')).toBeDefined()
+  })
 })
