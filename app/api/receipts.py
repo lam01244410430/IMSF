@@ -6,7 +6,9 @@
   0755), pushes a job to Redis, returns 202 {id, status: "pending"}.
   Supports Idempotency-Key (Redis, 24h TTL). total_amount is NOT taken
   from the client (§5.2) — the row is inserted with 0.00 and the worker
-  fills the real total from OCR+Qwen.
+  fills the real total from OCR+Qwen. If the initial queue enqueue fails,
+  the receipt and image are kept and the row is instead returned/marked
+  failed with a reprocessable user-facing error, never stranded pending.
 - GET /api/v2/receipts: list, household-scoped, status filter, limit/offset.
 - GET /api/v2/receipts/{id}: detail + lines + inventory_created.
 - GET /api/v2/receipts/{id}/image: same-household only (else 403).
@@ -34,6 +36,7 @@
 """
 
 import json
+import logging
 import os
 import uuid
 from datetime import datetime
@@ -51,8 +54,11 @@ from app.db import (IDEMPOTENCY_PREFIX, IDEMPOTENCY_TTL_SECONDS, QUEUE_KEY,
                     get_engine, get_redis)
 from app.ledger import insert_receipt_transaction
 from app.rag import shelf_life_days_for
+from app.receipt_errors import OCR_QUEUE_UNAVAILABLE_MESSAGE
 from app.reconcile import (check_reconciliation, insert_inventory_item,
                            normalize_name, resolve_canonical)
+
+log = logging.getLogger("imsf-api-receipts")
 
 router = APIRouter(prefix="/api/v2/receipts", tags=["receipts"])
 
@@ -204,12 +210,28 @@ async def upload_receipt(
              "store": store_name, "purchased": purchased_dt, "cur": currency},
         )
     if idem_redis_key:
-        redis_client.set(idem_redis_key, str(receipt_id),
-                         ex=IDEMPOTENCY_TTL_SECONDS)
-    redis_client.rpush(QUEUE_KEY, json.dumps({
-        "receipt_id": str(receipt_id), "household_id": str(household_id),
-        "image_path": str(dest), "attempts": 0,
-    }))
+        try:
+            redis_client.set(idem_redis_key, str(receipt_id),
+                             ex=IDEMPOTENCY_TTL_SECONDS)
+        except Exception as exc:  # noqa: BLE001 — idempotency is best-effort
+            log.warning("receipt=%s idempotency key store failed: %s",
+                        receipt_id, exc)
+    try:
+        redis_client.rpush(QUEUE_KEY, json.dumps({
+            "receipt_id": str(receipt_id), "household_id": str(household_id),
+            "image_path": str(dest), "attempts": 0,
+        }))
+    except Exception as exc:  # noqa: BLE001 — keep the receipt recoverable
+        log.error("receipt=%s initial queue enqueue failed: %s",
+                  receipt_id, exc)
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE receipts SET status='failed',"
+                     " error_message=:msg, processed_at=now(),"
+                     " updated_at=now() WHERE id=:rid"),
+                {"msg": OCR_QUEUE_UNAVAILABLE_MESSAGE, "rid": receipt_id},
+            )
+        return {"id": str(receipt_id), "status": "failed"}
     return {"id": str(receipt_id), "status": "pending"}
 
 
