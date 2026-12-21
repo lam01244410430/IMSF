@@ -313,7 +313,32 @@ def test_baidu_mocked_http():
                              transport=httpx.MockTransport(handler))
     out = client_.recognize(b"fake-bytes")
     assert out["raw_text"] == "永辉超市\n农夫山泉 550ml 2瓶 4.00\n合计 56.10"
-    assert any("oauth/2.0/token" in u for u in seen_urls)
+    client_.recognize(b"fake-bytes")
+    token_requests = [u for u in seen_urls if "oauth/2.0/token" in u]
+    assert len(token_requests) == 1
+
+
+def test_run_ocr_reuses_baidu_client(monkeypatch):
+    import app.ocr as ocr
+
+    created = []
+
+    class FakeBaiduOCRClient:
+        def __init__(self):
+            self.calls = 0
+            created.append(self)
+
+        def recognize(self, image_bytes):
+            self.calls += 1
+            return {"raw_text": "ok", "fields": {}}
+
+    monkeypatch.setattr(ocr, "BaiduOCRClient", FakeBaiduOCRClient)
+    monkeypatch.setattr(ocr, "_baidu_client", None)
+
+    assert ocr.run_ocr(b"one", provider="baidu")["raw_text"] == "ok"
+    assert ocr.run_ocr(b"two", provider="baidu")["raw_text"] == "ok"
+    assert len(created) == 1
+    assert created[0].calls == 2
 
 
 # --- Qwen-VL (only if the model pull succeeded) ----------------------------

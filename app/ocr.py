@@ -14,6 +14,8 @@ import httpx
 
 from app.ocr_baidu import BaiduNotConfiguredError, BaiduOCRClient
 
+_baidu_client: BaiduOCRClient | None = None
+
 VL_MODEL = "qwen2.5vl:7b"
 VL_PROMPT = (
     "Transcribe ALL text visible on this shopping receipt, line by line, "
@@ -59,6 +61,13 @@ def qwen_vl_transcribe(image_bytes: bytes,
     return {"raw_text": text, "fields": {}}
 
 
+def _get_baidu_client() -> BaiduOCRClient:
+    global _baidu_client
+    if _baidu_client is None:
+        _baidu_client = BaiduOCRClient()
+    return _baidu_client
+
+
 def run_ocr(image_bytes: bytes, provider: str | None = None) -> dict:
     """Run OCR with the configured provider.
 
@@ -68,7 +77,7 @@ def run_ocr(image_bytes: bytes, provider: str | None = None) -> dict:
     if provider is None:
         provider = os.environ.get("OCR_PROVIDER", "baidu")
     if provider == "baidu":
-        return BaiduOCRClient().recognize(image_bytes)
+        return _get_baidu_client().recognize(image_bytes)
     if provider == "qwen-vl":
         return qwen_vl_transcribe(image_bytes)
     if provider == "mock":
