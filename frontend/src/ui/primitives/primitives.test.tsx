@@ -62,14 +62,16 @@ describe('Button twin', () => {
     expect(onClickH5).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the 44px touch-target floor for small buttons on both platforms', () => {
+  it('keeps the 44px touch-target floor on weapp without overriding H5 theme sizing', () => {
     render(<ButtonWeapp size='small'>确认</ButtonWeapp>)
     expect(screen.getByText('确认').closest('button')?.style.minWidth).toBe('44px')
     expect(screen.getByText('确认').closest('button')?.style.minHeight).toBe('44px')
     cleanup()
     render(<ButtonH5 size='small'>确认</ButtonH5>)
-    expect(screen.getByText('确认').closest('button')?.style.minWidth).toBe('44px')
-    expect(screen.getByText('确认').closest('button')?.style.minHeight).toBe('44px')
+    // H5 đã có min-height 48px qua muiTheme root và min-width 64px mặc định
+    // của MUI; primitive không được override xuống floor thấp hơn.
+    expect(screen.getByText('确认').closest('button')?.style.minWidth).toBe('')
+    expect(screen.getByText('确认').closest('button')?.style.minHeight).toBe('')
   })
 
   it('disabled button does not fire onClick', () => {
