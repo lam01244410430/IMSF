@@ -44,8 +44,17 @@ import { formatRelativeDate } from '../../utils/format'
 
 const PAGE_SIZE = 20
 
-function actionErrorText(error: unknown): string {
+function isAlreadyConsumedConflict(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409) return false
+  const detail = (error.data as { detail?: unknown } | undefined)?.detail
+  return detail === 'Linked inventory item is already consumed'
+}
+
+function actionErrorText(error: unknown, response: NotificationResponse): string {
   if (error instanceof ApiError) {
+    if (isAlreadyConsumedConflict(error) && response === 'extended') {
+      return '食材已用完，不能再延期'
+    }
     if (error.status === 409) return '这条提醒已处理，列表已刷新'
     return error.messageZh
   }
@@ -220,14 +229,15 @@ export default function Notifications() {
       void queryClient.invalidateQueries({ queryKey: ['fridge', householdId] })
       showToast(input.response === 'used_up' ? '已标记为用完' : '已延长 3 天', 'success')
     },
-    onError: (error) => {
+    onError: (error, input) => {
       if (error instanceof ApiError && error.status === 409) {
-        // Member/thiết bị khác có thể đã respond hoặc item đã consumed; refetch
-        // cả notifications và fridge để action biến mất theo trạng thái server.
+        // Member/thiết bị khác có thể đã respond, hoặc item đã consumed khiến
+        // extended không còn hợp lệ; refetch cả notifications và fridge để UI
+        // theo trạng thái server mới nhất.
         void queryClient.invalidateQueries({ queryKey: ['notifications', householdId] })
         void queryClient.invalidateQueries({ queryKey: ['fridge', householdId] })
       }
-      showToast(actionErrorText(error), 'error')
+      showToast(actionErrorText(error, input.response), 'error')
     },
   })
 

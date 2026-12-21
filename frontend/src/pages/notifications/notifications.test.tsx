@@ -72,14 +72,14 @@ beforeEach(() => {
     currentHouseholdId: 'h-1',
     households: [{ id: 'h-1', name: '家' }],
   })
-  useUiStore.setState({ isOnline: true })
+  useUiStore.setState({ isOnline: true, toasts: [] })
   mockNotifications([lazyOpen, maintenanceOpen, lazyResponded])
 })
 
 afterEach(() => {
   cleanup()
   useSessionStore.setState({ isLoggedIn: false, user: null, currentHouseholdId: null, households: [] })
-  useUiStore.setState({ isOnline: true })
+  useUiStore.setState({ isOnline: true, toasts: [] })
 })
 
 describe('Notifications page', () => {
@@ -160,6 +160,24 @@ describe('Notifications page', () => {
     await waitFor(() => expect(screen.getByText('已处理 · 再放三天')).toBeTruthy())
     expect(screen.queryByText('已用完')).toBeNull()
     expect(screen.queryByText('再放三天')).toBeNull()
+  })
+
+  it('extended 409 vì item đã consumed → copy conflict đúng, không nói reminder đã xử lý', async () => {
+    taroMock.request.mockImplementation(async (opts: { url: string; method?: string }) => {
+      if (opts.method === 'POST' && opts.url.includes('/notifications/n-lazy/respond')) {
+        return { statusCode: 409, data: { detail: 'Linked inventory item is already consumed' } }
+      }
+      if (opts.url.includes('/api/v2/notifications')) {
+        return { statusCode: 200, data: [lazyOpen, maintenanceOpen, lazyResponded] }
+      }
+      return { statusCode: 200, data: [] }
+    })
+    renderNotifications()
+    await screen.findByText('鸡蛋快过期了，请确认是否已用完。')
+    fireEvent.click(screen.getByText('再放三天'))
+    await waitFor(() =>
+      expect(useUiStore.getState().toasts[0]?.message).toBe('食材已用完，不能再延期'),
+    )
   })
 
   it('pagination: load more gọi offset tiếp theo và append notifications', async () => {
