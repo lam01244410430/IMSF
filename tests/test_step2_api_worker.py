@@ -313,7 +313,64 @@ def test_baidu_mocked_http():
                              transport=httpx.MockTransport(handler))
     out = client_.recognize(b"fake-bytes")
     assert out["raw_text"] == "永辉超市\n农夫山泉 550ml 2瓶 4.00\n合计 56.10"
-    assert any("oauth/2.0/token" in u for u in seen_urls)
+    client_.recognize(b"fake-bytes")
+    token_requests = [u for u in seen_urls if "oauth/2.0/token" in u]
+    assert len(token_requests) == 1
+
+
+def test_run_ocr_reuses_baidu_client(monkeypatch):
+    import app.ocr as ocr
+
+    created = []
+
+    class FakeBaiduOCRClient:
+        def __init__(self):
+            self.calls = 0
+            created.append(self)
+
+        def recognize(self, image_bytes):
+            self.calls += 1
+            return {"raw_text": "ok", "fields": {}}
+
+    monkeypatch.setattr(ocr, "BaiduOCRClient", FakeBaiduOCRClient)
+    monkeypatch.setattr(ocr, "_baidu_client", None)
+
+    assert ocr.run_ocr(b"one", provider="baidu")["raw_text"] == "ok"
+    assert ocr.run_ocr(b"two", provider="baidu")["raw_text"] == "ok"
+    assert len(created) == 1
+    assert created[0].calls == 2
+
+
+def test_baidu_rejected_token_refreshes_next_attempt():
+    import httpx
+    from app.ocr_baidu import BaiduOCRClient
+
+    token_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal token_count
+        if "oauth/2.0/token" in str(request.url):
+            token_count += 1
+            return httpx.Response(200, json={
+                "access_token": f"tok{token_count}",
+                "expires_in": 2592000,
+            })
+        if request.url.params["access_token"] == "tok1":
+            return httpx.Response(200, json={
+                "error_code": 110,
+                "error_msg": "Access token invalid or no longer valid",
+            })
+        return httpx.Response(200, json={
+            "words_result": [{"words": "永辉超市"}],
+            "words_result_num": 1,
+        })
+
+    client_ = BaiduOCRClient(api_key="k", secret_key="s",
+                             transport=httpx.MockTransport(handler))
+    with pytest.raises(RuntimeError, match="error 110"):
+        client_.recognize(b"fake-bytes")
+    assert client_.recognize(b"fake-bytes")["raw_text"] == "永辉超市"
+    assert token_count == 2
 
 
 # --- Qwen-VL (only if the model pull succeeded) ----------------------------
