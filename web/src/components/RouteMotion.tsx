@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { AnimatePresence, domAnimation, LazyMotion, useIsPresent } from 'motion/react'
+import { AnimatePresence, LazyMotion, useIsPresent } from 'motion/react'
 import * as m from 'motion/react-m'
 import { useLocation, useOutlet } from 'react-router'
+import { loadMotionFeatures } from '../lib/load-motion-features'
 import { useMotionPreference } from '../lib/motion-preference'
 
 function RouteFrame({ children, enter, motion }: { children: ReactNode; enter: boolean; motion: boolean }) {
@@ -12,6 +13,7 @@ function RouteFrame({ children, enter, motion }: { children: ReactNode; enter: b
   }, [present])
   return (
     <m.div
+      data-motion-fallback
       ref={ref}
       className="route-motion-frame"
       data-exiting={!present || undefined}
@@ -34,7 +36,7 @@ export function RouteMotion({ routeKey, immediate = false, children }: {
   const reduced = useMotionPreference()
   if (typeof window.matchMedia !== 'function') return <>{children}</>
   return (
-    <LazyMotion features={domAnimation}>
+    <LazyMotion features={loadMotionFeatures}>
       <div className="route-motion">
         <AnimatePresence initial={false}>
           <RouteFrame key={routeKey} enter={!immediate && !reduced} motion={!reduced}>{children}</RouteFrame>

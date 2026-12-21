@@ -35,7 +35,7 @@
  * themes work; radius 4px; hairlines, no shadows.
  */
 import { useAutoAnimate } from '@formkit/auto-animate/react'
-import { domMax, useInView, useReducedMotion } from 'motion/react'
+import { useInView, useReducedMotion } from 'motion/react'
 import * as m from 'motion/react-m'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -59,6 +59,7 @@ import {
 } from '../../lib/api'
 import { loadSeenNotificationIds } from '../../components/NotificationsBell'
 import { NumberTicker } from '../../components/magic-ui/NumberTicker'
+import { loadMaxMotionFeatures } from '../../lib/load-motion-features'
 import { PageMotion } from '../../components/PageMotion'
 import { StatusChip, type ChipTone } from '../../components/StatusChip'
 import { useCurrentHousehold } from '../../lib/household'
@@ -169,6 +170,7 @@ function Widget({
   if (!visible) return null
   return (
     <m.section
+      data-motion-fallback
       className={`dash-widget${className ? ` ${className}` : ''}`}
       aria-label={label ?? title}
       aria-busy={busy || undefined}
@@ -373,7 +375,7 @@ export function DashboardPage() {
   )
 
   return (
-    <PageMotion className="page dashboard-page" features={domMax}>
+    <PageMotion className="page dashboard-page" features={loadMaxMotionFeatures}>
       <h1 className="page-title">{t['dash.title']}</h1>
       {householdError && <p className="page-error">{householdError}</p>}
       <div className="dash-grid">

@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react'
-import { domAnimation, LazyMotion, useReducedMotion } from 'motion/react'
+import { LazyMotion, useReducedMotion, type FeatureBundle, type LazyFeatureBundle } from 'motion/react'
 import * as m from 'motion/react-m'
+import { loadMotionFeatures } from '../lib/load-motion-features'
 
 export function PageMotion({
   as = 'div',
   children,
-  features = domAnimation,
+  features = loadMotionFeatures,
   className,
   id,
 }: {
   as?: 'div' | 'main'
   children: ReactNode
-  features?: typeof domAnimation
+  features?: FeatureBundle | LazyFeatureBundle
   className?: string
   id?: string
 }) {
@@ -20,6 +21,7 @@ export function PageMotion({
   return (
     <LazyMotion features={features} strict>
       <Element
+        data-motion-fallback
         id={id}
         className={className}
         initial={reduceMotion ? false : { opacity: 0, y: 6 }}

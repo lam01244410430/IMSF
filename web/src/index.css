@@ -4482,3 +4482,11 @@ button[aria-busy="true"] { cursor: progress; }
 .admin-pager-spacer {
   flex: 1;
 }
+
+/* Async Motion fallback: when a feature chunk cannot be downloaded,
+ * render critical animated surfaces statically instead of leaving their
+ * pre-animation inline opacity at 0.001. */
+html[data-motion-features='unavailable'] [data-motion-fallback] {
+  opacity: 1 !important;
+  transform: none !important;
+}

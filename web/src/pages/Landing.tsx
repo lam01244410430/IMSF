@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
-import { domAnimation, LazyMotion, useInView, useReducedMotion } from 'motion/react'
+import { LazyMotion, useInView, useReducedMotion } from 'motion/react'
 import * as m from 'motion/react-m'
 import { Link } from 'react-router'
 import logoUrl from '../assets/logo.svg'
@@ -14,6 +14,7 @@ import { getStoredUserName, isLoggedIn } from '../lib/auth'
 import { useLanguage } from '../lib/i18n'
 import { useTheme } from '../lib/theme'
 import { DEMO_SPENDING, landingCopy } from './landing-copy'
+import { loadMotionFeatures } from '../lib/load-motion-features'
 import './landing-showcase.css'
 
 const DesktopMotion = lazy(() => import('./landing-desktop-motion').catch(() => ({ default: () => null })))
@@ -359,7 +360,7 @@ export function LandingPage() {
     return () => { cancelAnimationFrame(first); cancelAnimationFrame(frame) }
   }, [])
   return (
-    <LazyMotion features={domAnimation}>
+    <LazyMotion features={loadMotionFeatures}>
       <div ref={root} className="landing-page landing-redesign">
         <a className="skip-link" href="#main">{t['skip.link']}</a>
         <LandingHeader />
