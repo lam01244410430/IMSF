@@ -289,7 +289,10 @@ def process_job(job: dict) -> str:
         except BaiduNotConfiguredError:
             raise
         except ValueError as exc:
-            raise OcrConfigurationError("OCR provider configuration failed") from exc
+            if str(exc).startswith("Unknown OCR_PROVIDER"):
+                raise OcrConfigurationError(
+                    "OCR provider configuration failed") from exc
+            raise OcrProviderError("OCR provider returned invalid data") from exc
         except Exception as exc:
             raise OcrProviderError("OCR provider call failed") from exc
         ocr_text = (ocr["raw_text"] or "").strip()

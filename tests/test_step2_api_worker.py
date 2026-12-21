@@ -527,6 +527,39 @@ def test_transient_ocr_failure_retries_bounded_and_preserves_receipt(db_engine, 
     assert detail["lines"] == []
 
 
+def test_malformed_ocr_response_is_retried_as_provider_failure(db_engine, monkeypatch):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+
+    def malformed_ocr(_image_bytes):
+        raise json.JSONDecodeError("Expecting value", "<html>", 0)
+
+    class CaptureRedis:
+        def __init__(self):
+            self.jobs = []
+
+        def rpush(self, key, payload):
+            self.jobs.append((key, json.loads(payload)))
+            return 1
+
+    capture = CaptureRedis()
+    monkeypatch.setattr(worker_main, "run_ocr", malformed_ocr)
+    monkeypatch.setattr(worker_main.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(worker_main, "get_redis", lambda: capture)
+
+    assert worker_main.process_job(job) == "requeued"
+    assert len(capture.jobs) == 1
+    assert capture.jobs[0][1]["attempts"] == 1
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "processing"
+    assert detail["error_message"] is None
+
+
 def test_retry_enqueue_failure_marks_failed_instead_of_stranding(db_engine, monkeypatch):
     import worker.main as worker_main
     from app.receipt_errors import OCR_QUEUE_UNAVAILABLE_MESSAGE
