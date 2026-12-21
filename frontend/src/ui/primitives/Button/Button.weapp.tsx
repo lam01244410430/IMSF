@@ -26,6 +26,7 @@ export default function Button(props: ButtonProps) {
       shape='round'
       size={nutSize}
       block={block}
+      style={{ minWidth: '44px', minHeight: '44px' }}
       loading={loading}
       disabled={disabled || loading}
       onClick={() => onClick?.()}
