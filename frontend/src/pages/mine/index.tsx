@@ -15,7 +15,7 @@ import { useIsDesktop } from '../../hooks/useIsDesktop'
 import { useSessionStore } from '../../store/session'
 import { listHouseholds } from '../../services/households'
 import { logout } from '../../services/auth'
-import { goLogin, goShopping, goSpending, goTransactions } from '../../config/routes'
+import { goLogin, goNotifications, goShopping, goSpending, goTransactions } from '../../config/routes'
 import { tokens } from '../../ui/tokens'
 
 export default function Mine() {
@@ -74,6 +74,7 @@ export default function Mine() {
               <ListRow title='记账' subtitle='手动记录每一笔支出' onClick={() => void goTransactions()} />
               <ListRow title='消费统计' subtitle='每月支出汇总' onClick={() => void goSpending()} />
               <ListRow title='购物清单' subtitle='一家人共用一张采购清单' onClick={() => void goShopping()} />
+              <ListRow title='通知' subtitle='过期与保养提醒' onClick={() => void goNotifications()} />
             </View>
             {households.length > 1 ? (
               <View>

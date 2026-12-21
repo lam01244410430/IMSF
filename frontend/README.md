@@ -197,6 +197,16 @@ xóa dòng bị bỏ khỏi payload và nhận `canonical_name` để map master
   xóa có confirm, complete terminal có confirm, done
   history chỉ đọc và link về source recipe khi có. Entry nằm trong Mine;
   pull-to-refresh + skeleton/error/empty/login/no-household states theo pattern fridge.
+- **Notifications:** `/pages/notifications/index` dùng in-app notification API
+  thật với pagination 20; type chip + trạng thái server + text từ payload thật
+  (fallback generic khi payload thiếu). Lazy Tracking còn open có one-tap
+  已用完 / 再放三天 qua `POST /notifications/{id}/respond`; respond thành công
+  invalidate fridge vì backend consume/extend inventory trong cùng transaction.
+  Nếu fridge consume thắng race trước reminder, backend coi `used_up` là
+  idempotent (đóng reminder, giữ nguyên `consumed_at` gốc) còn `extended` vẫn
+  409 vì không thể hoàn tác consume; frontend refetch và giải thích conflict.
+  Backend không có mark-as-read nên
+  page không hiển thị unread/read giả; entry nằm trong Mine.
 - **Trang khác:** mine
   (household name/role/currency/timezone/locale chỉ đọc + switcher nếu >1 +
   logout — KHÔNG có số thành viên vì API không trả); login (wx.login →

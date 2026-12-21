@@ -14,6 +14,7 @@ export default defineAppConfig({
     'pages/recipe/index',
     'pages/mine/index',
     'pages/shopping/index',
+    'pages/notifications/index',
     'pages/login/index',
     'pages/receipts/index',
     'pages/receipt/index',

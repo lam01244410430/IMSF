@@ -374,7 +374,7 @@ def test_no_resend_after_two_days_unanswered(db_engine):
     assert count_notifications(db_engine, ref_id=str(item)) == 1
 
 
-def test_respond_consumed_item_409(db_engine):
+def test_respond_used_up_consumed_item_is_idempotent(db_engine):
     hid = mk_household()
     today = today_shanghai()
     item = seed_item(db_engine, hid, PORK, 1, "kg", today)
@@ -382,9 +382,34 @@ def test_respond_consumed_item_409(db_engine):
     notif = list_notifications(hid, type="lazy_tracking")[0]
     r = client.post(f"/api/v2/fridge/{item}/consume", headers=SERVICE_HEADERS)
     assert r.status_code == 200, r.text
-    # The linked item is already consumed: respond -> 409 (§6.2).
+    _status, _expiry, consumed_at = get_item(db_engine, item)
+
+    # The item is already in the desired end state for used_up: close the
+    # notification without rewriting consumed_at, instead of leaving the
+    # user with a reminder whose every action is a dead end.
     r = client.post(f"/api/v2/notifications/{notif['id']}/respond",
                     json={"response": "used_up"}, headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "responded"
+    assert body["response"] == "used_up"
+    assert get_item(db_engine, item)[2] == consumed_at
+
+
+def test_respond_extended_consumed_item_409(db_engine):
+    hid = mk_household()
+    today = today_shanghai()
+    item = seed_item(db_engine, hid, PORK, 1, "kg", today)
+    assert daily_job.run_daily()["lazy_created"] == 1
+    notif = list_notifications(hid, type="lazy_tracking")[0]
+    r = client.post(f"/api/v2/fridge/{item}/consume", headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+
+    # Extend genuinely conflicts with the consumed state; used_up remains
+    # the valid resolution path for the still-open reminder.
+    r = client.post(f"/api/v2/notifications/{notif['id']}/respond",
+                    json={"response": "extended", "days": 3},
+                    headers=SERVICE_HEADERS)
     assert r.status_code == 409, r.text
     assert list_notifications(hid)[0]["status"] == "sent"
 

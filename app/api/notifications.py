@@ -6,6 +6,9 @@
   (sent/delivered/read); otherwise 409. In ONE DB transaction the
   notification goes to 'responded' and the linked inventory item is
   consumed (used_up) or extended (extended, days default 3, max 30).
+  used_up is idempotent when the item was already consumed through the
+  fridge first: the notification still closes, without rewriting
+  consumed_at. extended remains a real conflict in that state -> 409.
 """
 
 import uuid
@@ -124,6 +127,7 @@ def respond_notification(notification_id: uuid.UUID,
                 detail="Only an open lazy_tracking notification can be"
                        " responded to")
         item_row = None
+        item_already_consumed = False
         if row[4] == "inventory_item" and row[5] is not None:
             item_row = conn.execute(
                 text("SELECT id, household_id, auto_expiry_date, status"
@@ -135,9 +139,16 @@ def respond_notification(notification_id: uuid.UUID,
                     status_code=404,
                     detail="Linked inventory item not found")
             if item_row[3] == "consumed":
-                raise HTTPException(
-                    status_code=409,
-                    detail="Linked inventory item is already consumed")
+                if body.response == "extended":
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Linked inventory item is already consumed")
+                # Fridge consume may win the race before the reminder is
+                # answered. used_up's desired end state is already true,
+                # so close the reminder instead of leaving a dead-end
+                # action; the inventory update below is skipped to keep
+                # the original consumed_at timestamp.
+                item_already_consumed = True
         # One DB transaction (§6.2): notification + item together.
         conn.execute(
             text("UPDATE notifications SET status='responded',"
@@ -146,12 +157,13 @@ def respond_notification(notification_id: uuid.UUID,
         )
         if item_row is not None:
             if body.response == "used_up":
-                conn.execute(
-                    text("UPDATE inventory_items SET status='consumed',"
-                         " consumed_at=now(), updated_at=now()"
-                         " WHERE id=:iid"),
-                    {"iid": item_row[0]},
-                )
+                if not item_already_consumed:
+                    conn.execute(
+                        text("UPDATE inventory_items SET status='consumed',"
+                             " consumed_at=now(), updated_at=now()"
+                             " WHERE id=:iid"),
+                        {"iid": item_row[0]},
+                    )
             else:
                 today = _household_today(conn, uuid.UUID(str(row[2])))
                 # A null expiry has nothing to add to: extend from today.
