@@ -31,6 +31,9 @@ TOKEN_URL = "https://aip.baidubce.com/oauth/2.0/token"
 # 通用票据识别 — see module docstring for the endpoint note.
 RECEIPT_URL = "https://aip.baidubce.com/rest/2.0/ocr/v1/receipt"
 
+# Baidu uses 110 for an invalid access token and 111 for an expired one.
+INVALID_TOKEN_ERROR_CODES = {110, 111, "110", "111"}
+
 OCR_TIMEOUT_SECONDS = float(os.environ.get("OCR_TIMEOUT_SECONDS", "25"))
 
 
@@ -98,6 +101,9 @@ class BaiduOCRClient:
         resp.raise_for_status()
         data = resp.json()
         if "error_code" in data:
+            if data.get("error_code") in INVALID_TOKEN_ERROR_CODES:
+                self._token = None
+                self._token_expires_at = 0.0
             raise RuntimeError(
                 f"Baidu OCR error {data.get('error_code')}: {data.get('error_msg')}"
             )
