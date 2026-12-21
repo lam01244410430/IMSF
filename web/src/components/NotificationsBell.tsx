@@ -41,6 +41,12 @@ export function NotificationsBell() {
   const [error, setError] = useState<string | null>(null)
   const [actingId, setActingId] = useState<string | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const openRef = useRef(false)
+
+  const closePanel = useCallback(() => {
+    openRef.current = false
+    setOpen(false)
+  }, [])
 
   const load = useCallback(async (showLoading = true): Promise<AppNotification[]> => {
     if (showLoading) {
@@ -97,21 +103,24 @@ export function NotificationsBell() {
 
   const toggle = () => {
     if (!open) {
+      openRef.current = true
       setOpen(true)
-      void load().then((rows) => markVisibleRead(rows))
+      void load().then((rows) => {
+        if (openRef.current) void markVisibleRead(rows)
+      })
     } else {
-      setOpen(false)
+      closePanel()
     }
   }
 
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key === 'Escape') closePanel()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open])
+  }, [open, closePanel])
 
   const unread = items.filter(isUnreadNotification).length
 
@@ -165,7 +174,7 @@ export function NotificationsBell() {
             type="button"
             className="notif-backdrop"
             aria-label="关闭通知"
-            onClick={() => setOpen(false)}
+            onClick={closePanel}
           />
           <OverlayMotion className="notif-panel" role="dialog" aria-label="通知">
             <div className="notif-panel-head">

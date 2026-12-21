@@ -73,4 +73,36 @@ describe('NotificationsBell', () => {
     expect(seenEvent).toHaveBeenCalledOnce()
     window.removeEventListener('imsf:notifications-seen', seenEvent)
   })
+
+  it('does not mark rows read when the panel closes before they load', async () => {
+    let notificationRequests = 0
+    let resolveOpenList: ((response: Response) => void) | null = null
+    const fetchMock = vi.fn((url: string, _init?: RequestInit) => {
+      if (url.startsWith('/api/v2/notifications/read')) {
+        return Promise.resolve(jsonResponse([]))
+      }
+      if (url.startsWith('/api/v2/notifications')) {
+        notificationRequests += 1
+        if (notificationRequests === 1) return Promise.resolve(jsonResponse([NOTIFICATION]))
+        return new Promise<Response>((resolve) => {
+          resolveOpenList = resolve
+        })
+      }
+      return Promise.resolve(jsonResponse(null, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<NotificationsBell />)
+    await waitFor(() => expect(screen.getByText('1')).toBeDefined())
+
+    fireEvent.click(screen.getByRole('button', { name: '通知（1 条未读）' }))
+    expect(screen.getByLabelText('关闭通知')).toBeDefined()
+    await waitFor(() => expect(resolveOpenList).not.toBeNull())
+    fireEvent.click(screen.getByLabelText('关闭通知'))
+    resolveOpenList?.(jsonResponse([NOTIFICATION]))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v2/notifications/read'))).toBe(false)
+    expect(screen.getByText('1')).toBeDefined()
+  })
 })
