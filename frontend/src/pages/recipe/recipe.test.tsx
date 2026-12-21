@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 import RecipeDetailPage from './index'
 import { taroMock, __resetTaroStorage } from '../../test/taroMock'
 import { STORAGE_KEYS } from '../../services/auth'
+import { ApiError } from '../../services/errors'
 import {
   getRecipe,
   likeRecipe,
@@ -17,6 +18,8 @@ import {
   unsaveRecipe,
   type RecipeDetail,
 } from '../../services/recipes'
+import { createShoppingListFromRecipe } from '../../services/shopping'
+import { useSessionStore } from '../../store/session'
 
 vi.mock('../../services/recipes', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/recipes')>()
@@ -30,11 +33,20 @@ vi.mock('../../services/recipes', async (importOriginal) => {
   }
 })
 
+vi.mock('../../services/shopping', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/shopping')>()
+  return {
+    ...actual,
+    createShoppingListFromRecipe: vi.fn(),
+  }
+})
+
 const mockGet = vi.mocked(getRecipe)
 const mockLike = vi.mocked(likeRecipe)
 const mockUnlike = vi.mocked(unlikeRecipe)
 const mockSave = vi.mocked(saveRecipe)
 const mockUnsave = vi.mocked(unsaveRecipe)
+const mockCreateShoppingList = vi.mocked(createShoppingListFromRecipe)
 
 const detail: RecipeDetail = {
   id: 'r-1',
@@ -84,6 +96,16 @@ beforeEach(() => {
   mockUnlike.mockResolvedValue({ id: 'r-1', likes_count: 8, liked: false })
   mockSave.mockResolvedValue({ id: 'r-1', saved: true })
   mockUnsave.mockResolvedValue({ id: 'r-1', saved: false })
+  mockCreateShoppingList.mockResolvedValue({
+    id: 'list-1',
+    household_id: 'h-1',
+    source_recipe_id: 'r-1',
+    status: 'open',
+    completed_at: null,
+    created_at: null,
+    updated_at: null,
+    items: [],
+  })
   __resetTaroStorage()
   taroMock.setStorageSync(STORAGE_KEYS.access, 'access-valid')
 })
@@ -91,6 +113,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   __resetTaroStorage()
+  useSessionStore.setState({ isLoggedIn: false, user: null, currentHouseholdId: null, households: [] })
 })
 
 describe('Recipe detail page', () => {
@@ -178,5 +201,40 @@ describe('Recipe detail page', () => {
     fireEvent.click(screen.getByText('重试'))
     expect(await screen.findByText('番茄炒蛋')).toBeTruthy()
     expect(mockGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('bấm 生成购物清单 → POST from-recipe với household hiện tại rồi mở trang shopping', async () => {
+    useSessionStore.setState({
+      isLoggedIn: true,
+      user: { id: 'u-1' },
+      currentHouseholdId: 'h-1',
+      households: [{ id: 'h-1', name: '家' }],
+    })
+    renderDetail()
+    await screen.findByText('番茄炒蛋')
+    fireEvent.click(screen.getByLabelText('生成购物清单 番茄炒蛋'))
+    await waitFor(() => expect(mockCreateShoppingList).toHaveBeenCalledWith('h-1', 'r-1'))
+    await waitFor(() => expect(taroMock.navigateTo).toHaveBeenCalledWith({ url: '/pages/shopping/index' }))
+  })
+
+  it('from-recipe 409 vì đã có open list → vẫn mở trang shopping thay vì ngõ cụt', async () => {
+    useSessionStore.setState({
+      isLoggedIn: true,
+      user: { id: 'u-1' },
+      currentHouseholdId: 'h-1',
+      households: [{ id: 'h-1', name: '家' }],
+    })
+    mockCreateShoppingList.mockRejectedValue(new ApiError(409, '已有进行中的购物清单'))
+    renderDetail()
+    await screen.findByText('番茄炒蛋')
+    fireEvent.click(screen.getByLabelText('生成购物清单 番茄炒蛋'))
+    await waitFor(() => expect(taroMock.navigateTo).toHaveBeenCalledWith({ url: '/pages/shopping/index' }))
+  })
+
+  it('logged-in nhưng không có household → không hiện nút tạo shopping list chết', async () => {
+    useSessionStore.setState({ isLoggedIn: true, user: { id: 'u-1' }, currentHouseholdId: null, households: [] })
+    renderDetail()
+    await screen.findByText('番茄炒蛋')
+    expect(screen.queryByLabelText('生成购物清单 番茄炒蛋')).toBeNull()
   })
 })
