@@ -54,4 +54,11 @@ describe('Mine page', () => {
     fireEvent.click(screen.getByText('购物清单'))
     expect(taroMock.navigateTo).toHaveBeenCalledWith({ url: '/pages/shopping/index' })
   })
+
+  it('entry 通知 mở trang notifications bằng navigateTo', async () => {
+    renderMine()
+    expect(await screen.findByText('通知')).toBeTruthy()
+    fireEvent.click(screen.getByText('通知'))
+    expect(taroMock.navigateTo).toHaveBeenCalledWith({ url: '/pages/notifications/index' })
+  })
 })
