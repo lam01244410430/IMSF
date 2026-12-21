@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { AnimatePresence, domAnimation, LazyMotion, useIsPresent, type HTMLMotionProps } from 'motion/react'
+import { AnimatePresence, LazyMotion, useIsPresent, type HTMLMotionProps } from 'motion/react'
 import * as m from 'motion/react-m'
+import { loadMotionFeatures } from '../lib/load-motion-features'
 import { useMotionPreference } from '../lib/motion-preference'
 
 function tabbableControls(dialog: HTMLElement) {
@@ -16,7 +17,7 @@ function tabbableControls(dialog: HTMLElement) {
 
 export function OverlayPresence({ children }: { children: ReactNode }) {
   return (
-    <LazyMotion features={domAnimation}>
+    <LazyMotion features={loadMotionFeatures}>
       <AnimatePresence>{children}</AnimatePresence>
     </LazyMotion>
   )
