@@ -205,8 +205,9 @@ xóa dòng bị bỏ khỏi payload và nhận `canonical_name` để map master
   Nếu fridge consume thắng race trước reminder, backend coi `used_up` là
   idempotent (đóng reminder, giữ nguyên `consumed_at` gốc) còn `extended` vẫn
   409 vì không thể hoàn tác consume; frontend refetch và giải thích conflict.
-  Backend không có mark-as-read nên
-  page không hiển thị unread/read giả; entry nằm trong Mine.
+  Khi page hiển thị, client batch `POST /notifications/read` cho các row
+  `sent`/`delivered` đang tải; `read` là trạng thái server thật, đồng bộ giữa
+  các thiết bị nhưng vẫn open/actionable. Entry nằm trong Mine.
 - **Trang khác:** mine
   (household name/role/currency/timezone/locale chỉ đọc + switcher nếu >1 +
   logout — KHÔNG có số thành viên vì API không trả); login (wx.login →

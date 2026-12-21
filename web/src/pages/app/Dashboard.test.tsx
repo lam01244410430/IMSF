@@ -183,6 +183,7 @@ const NOTIFICATIONS = [
     sent_at: '2026-11-22T08:00:00+08:00',
     responded_at: null,
     created_at: '2026-11-22T08:00:00+08:00',
+    read_at: null,
   },
   {
     id: 'notif-2',
@@ -198,6 +199,7 @@ const NOTIFICATIONS = [
     sent_at: '2026-11-21T08:00:00+08:00',
     responded_at: null,
     created_at: '2026-11-21T08:00:00+08:00',
+    read_at: null,
   },
   {
     id: 'notif-3',
@@ -213,6 +215,7 @@ const NOTIFICATIONS = [
     sent_at: '2026-11-20T08:00:00+08:00',
     responded_at: '2026-11-20T09:00:00+08:00',
     created_at: '2026-11-20T08:00:00+08:00',
+    read_at: null,
   },
 ]
 
@@ -435,13 +438,15 @@ describe('DashboardPage', () => {
   })
 
   it('notifications widget lists unread only, not merely open', async () => {
-    // notif-1 is open but already seen — it must leave the list and
-    // the count (defect 4).
-    window.localStorage.setItem(
-      'imsf2.notifications_seen',
-      JSON.stringify(['notif-1']),
-    )
-    stubFetch()
+    // notif-1 is open but already read on the server — it must leave the
+    // list and the count on every device.
+    stubFetch({
+      notifications: [
+        { ...NOTIFICATIONS[0], status: 'read', read_at: '2026-11-22T09:00:00+08:00' },
+        NOTIFICATIONS[1],
+        NOTIFICATIONS[2],
+      ],
+    })
     renderPage()
     await screen.findByText('牛奶已过期。')
     const notif = screen.getByRole('region', { name: '未读通知' })
@@ -452,18 +457,17 @@ describe('DashboardPage', () => {
     ).toBeNull()
   })
 
-  it('refreshes the unread list when the bell marks notifications seen', async () => {
-    stubFetch()
+  it('refreshes the unread list when the bell marks notifications read', async () => {
+    const rows = NOTIFICATIONS.map((notification) => ({ ...notification }))
+    stubFetch({ notifications: rows })
     renderPage()
     await waitFor(() =>
       expect(
         screen.getByText('鸡蛋快过期了，请确认是否已用完。'),
       ).toBeDefined(),
     )
-    window.localStorage.setItem(
-      'imsf2.notifications_seen',
-      JSON.stringify(['notif-1', 'notif-2']),
-    )
+    rows[0] = { ...rows[0], status: 'read', read_at: '2026-11-22T09:00:00+08:00' }
+    rows[1] = { ...rows[1], status: 'read', read_at: '2026-11-22T09:00:00+08:00' }
     window.dispatchEvent(new Event('imsf:notifications-seen'))
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: '未读通知' })).toBeNull(),

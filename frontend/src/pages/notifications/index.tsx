@@ -1,8 +1,9 @@
 /**
  * 通知 — in-app notification channel thật của Mini Program.
  *
- * Backend chỉ expose list + respond Lazy Tracking; không có mark-as-read,
- * nên page này hiển thị trạng thái server thật và không tự bịa unread/read.
+ * Backend expose list + batch mark-read + respond Lazy Tracking. Khi page
+ * hiển thị, các row sent/delivered đang tải được mark-read trên server để
+ * đồng bộ giữa thiết bị; read vẫn open/actionable.
  * Mọi lazy_tracking còn open có hai one-tap action 已用完 / 再放三天. Respond
  * thành công invalidate fridge vì backend đồng thời consume/extend inventory
  * trong cùng transaction.
@@ -15,7 +16,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import EmptyState from '../../components/EmptyState/EmptyState'
 import OfflineBanner from '../../components/OfflineBanner/OfflineBanner'
 import PageHeader from '../../components/PageHeader/PageHeader'
@@ -25,7 +26,9 @@ import { ApiError } from '../../services/errors'
 import {
   canRespondNotification,
   isOpenNotification,
+  isUnreadNotification,
   listNotifications,
+  markNotificationsRead,
   notificationStatusText,
   notificationText,
   NOTIFICATION_TYPE_LABELS,
@@ -68,7 +71,14 @@ function replaceNotification(
   if (!old) return old
   return {
     ...old,
-    pages: old.pages.map((page) => page.map((entry) => (entry.id === updated.id ? updated : entry))),
+    pages: old.pages.map((page) =>
+      page.map((entry) => {
+        if (entry.id !== updated.id) return entry
+        // A mark-read response can be older than a just-completed respond
+        // action in another request; never resurrect a terminal row as open.
+        return entry.status === 'responded' && isOpenNotification(updated) ? entry : updated
+      }),
+    ),
   }
 }
 
@@ -96,6 +106,9 @@ function statusColors(notification: AppNotification): { backgroundColor: string;
   if (notification.status === 'failed') {
     return { backgroundColor: tokens.color.errorContainer, color: tokens.color.error }
   }
+  if (notification.status === 'read') {
+    return { backgroundColor: tokens.color.surfaceVariant, color: tokens.color.onSurfaceVariant }
+  }
   return { backgroundColor: tokens.color.accentContainer, color: tokens.color.onAccentContainer }
 }
 
@@ -114,8 +127,8 @@ interface NotificationCardProps {
 
 function NotificationCard({ notification, disabled, pendingResponse, onRespond }: NotificationCardProps) {
   const chip = statusColors(notification)
-  const open = isOpenNotification(notification)
   const actionable = canRespondNotification(notification)
+  const unread = isUnreadNotification(notification)
   return (
     <View
       style={{
@@ -123,7 +136,7 @@ function NotificationCard({ notification, disabled, pendingResponse, onRespond }
         borderRadius: tokens.shape.card,
         borderWidth: 1,
         borderStyle: 'solid',
-        borderColor: open ? tokens.color.accentContainer : tokens.color.divider,
+        borderColor: unread ? tokens.color.accentContainer : tokens.color.divider,
         padding: 14,
         display: 'flex',
         flexDirection: 'column',
@@ -131,7 +144,7 @@ function NotificationCard({ notification, disabled, pendingResponse, onRespond }
       }}
     >
       <View style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Icon name={typeIcon(notification)} size={20} color={open ? tokens.color.warning : tokens.color.onSurfaceVariant} />
+        <Icon name={typeIcon(notification)} size={20} color={unread ? tokens.color.warning : tokens.color.onSurfaceVariant} />
         <Text style={{ flex: 1, fontSize: 14, fontWeight: 600, color: tokens.color.onSurface }}>
           {NOTIFICATION_TYPE_LABELS[notification.type]}
         </Text>
@@ -198,6 +211,38 @@ export default function Notifications() {
     enabled: Boolean(householdId),
   })
 
+  const items = useMemo(() => query.data?.pages.flatMap((page) => page) ?? [], [query.data])
+  const readSyncing = useRef(new Set<string>())
+
+  useEffect(() => {
+    if (!householdId || !isOnline) return
+    const ids = items
+      .filter(isUnreadNotification)
+      .map((notification) => notification.id)
+      .filter((id) => !readSyncing.current.has(id))
+    if (!ids.length) return
+    ids.forEach((id) => readSyncing.current.add(id))
+    void markNotificationsRead(ids)
+      .then((updatedRows) => {
+        queryClient.setQueryData<InfiniteData<AppNotification[], number>>(
+          ['notifications', householdId],
+          (old) => {
+            let next = old
+            for (const updated of updatedRows) {
+              next = replaceNotification(next, updated)
+            }
+            return next
+          },
+        )
+      })
+      .catch(() => {
+        showToast('已读状态同步失败，请稍后重试', 'error')
+      })
+      .finally(() => {
+        ids.forEach((id) => readSyncing.current.delete(id))
+      })
+  }, [householdId, isOnline, items, queryClient])
+
   const [showSkeleton, setShowSkeleton] = useState(false)
   useEffect(() => {
     if (!query.isLoading) {
@@ -241,7 +286,6 @@ export default function Notifications() {
     },
   })
 
-  const items = query.data?.pages.flatMap((page) => page) ?? []
   const isAuthorizationError =
     query.error instanceof ApiError && (query.error.status === 401 || query.error.status === 403)
   const hasVisibleCachedData = query.data !== undefined && !isAuthorizationError
