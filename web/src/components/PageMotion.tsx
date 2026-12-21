@@ -21,6 +21,7 @@ export function PageMotion({
   return (
     <LazyMotion features={features} strict>
       <Element
+        data-motion-fallback
         id={id}
         className={className}
         initial={reduceMotion ? false : { opacity: 0, y: 6 }}

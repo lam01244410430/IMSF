@@ -13,6 +13,7 @@ function RouteFrame({ children, enter, motion }: { children: ReactNode; enter: b
   }, [present])
   return (
     <m.div
+      data-motion-fallback
       ref={ref}
       className="route-motion-frame"
       data-exiting={!present || undefined}

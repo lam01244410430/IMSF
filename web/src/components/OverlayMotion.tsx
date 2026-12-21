@@ -75,6 +75,7 @@ export function OverlayMotion({ kind = 'panel', ...props }: HTMLMotionProps<'div
     : { opacity: 0 }
   return (
     <m.div
+      data-motion-fallback
       {...props}
       ref={ref}
       tabIndex={modal ? props.tabIndex ?? -1 : props.tabIndex}

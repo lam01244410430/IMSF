@@ -170,6 +170,7 @@ function Widget({
   if (!visible) return null
   return (
     <m.section
+      data-motion-fallback
       className={`dash-widget${className ? ` ${className}` : ''}`}
       aria-label={label ?? title}
       aria-busy={busy || undefined}
