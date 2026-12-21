@@ -20,6 +20,7 @@ const textCases: Array<[string, string, string]> = [
   ['primary text on background', tokens.color.onSurface, tokens.color.background],
   ['secondary text on surface', tokens.color.onSurfaceVariant, tokens.color.surface],
   ['secondary text on background', tokens.color.onSurfaceVariant, tokens.color.background],
+  ['read chip text on surface variant', tokens.color.onSurfaceVariant, tokens.color.surfaceVariant],
   ['accent text on surface', tokens.color.accent, tokens.color.surface],
   ['accent text on background', tokens.color.accent, tokens.color.background],
   ['text on accent', tokens.color.onAccent, tokens.color.accent],
