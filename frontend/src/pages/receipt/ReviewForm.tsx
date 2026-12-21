@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Image, Text, View } from '@tarojs/components'
 import Taro from '@tarojs/taro'
+import { useQueryClient } from '@tanstack/react-query'
 import Button from '../../ui/primitives/Button'
 import Icon from '../../ui/primitives/Icon'
 import Skeleton from '../../ui/primitives/Skeleton'
@@ -102,6 +103,7 @@ function adoptReturnedLineIds(res: ReceiptDetail) {
 export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
   // FE-04 (§12.6): desktop two columns — image + mismatch left, lines right.
   const isDesktop = useIsDesktop()
+  const queryClient = useQueryClient()
   const imageQuery = useReceiptImage(detail.id)
   const imageSrc = imageQuery.data
   const lines = useReviewDraftStore((s) => s.lines)
@@ -199,6 +201,10 @@ export default function ReviewForm({ detail, refetch }: ReviewFormProps) {
       // HTTP 200 nghĩa là các dòng đã xóa trong payload đã được backend ghi;
       // snapshot undo trước-submit giờ chứa id không còn tồn tại.
       useReviewDraftStore.getState().dismissRemoved()
+      // Receipt status/list rows changed server-side; every cached filter
+      // (all/needs_review/completed/recent) must refetch instead of showing
+      // the pre-confirm status when the user returns to the list.
+      void queryClient.invalidateQueries({ queryKey: ['receipts'] })
       if (res.status === 'completed') {
         setConfirmed({ detail: res, sum: sentSum })
       } else if (res.status === 'needs_review') {
