@@ -205,6 +205,19 @@ def _split_quantity(head: str, table_mode: str | None = None,
             if name and not _looks_like_size_not_quantity(quantity, unit):
                 return name, quantity, unit
 
+    trailing_numeric_tokens = 0
+    for token in reversed(head.split()):
+        if re.fullmatch(r"\d+(?:\.\d+)?", token):
+            trailing_numeric_tokens += 1
+        else:
+            break
+    if trailing_numeric_tokens > 2:
+        # Specification/barcode/tax columns can be numeric too. Without
+        # positional OCR evidence there is no truthful way to know which of
+        # three or more trailing numbers is the quantity.
+        raise HeuristicReceiptParseError(
+            "ambiguous numeric specification columns")
+
     table = TABLE_QTY_RE.match(head)
     if table:
         name = _clean(table.group("name"))

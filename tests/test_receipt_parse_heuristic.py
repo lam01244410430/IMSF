@@ -209,6 +209,14 @@ def test_header_allows_spec_column_and_currency_label():
     assert parsed["lines"][0]["quantity"] == 2
 
 
+def test_numeric_spec_between_quantity_and_price_is_not_guessed():
+    # Synthetic conservative case: OCR text has no column coordinates, so
+    # `2 500 3` cannot prove whether 2 or 500 is quantity/specification.
+    with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
+        parse_receipt_text(
+            "测试店\n商品 数量 规格 单价 金额\n苹果 2 500 3 6\n合计 6")
+
+
 def test_ambiguous_whole_number_table_columns_raise_parse_error():
     # Synthetic conservative case: without a header, choosing either 2 or 3
     # would invent inventory quantity evidence the receipt did not print.
