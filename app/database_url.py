@@ -14,3 +14,8 @@ def normalize_database_url(url: str) -> str:
     if url.startswith("postgres://"):
         return "postgresql+psycopg://" + url[len("postgres://"):]
     return url
+
+
+def alembic_config_database_url(url: str) -> str:
+    """Escape a URL for Alembic's ConfigParser-backed main option."""
+    return url.replace("%", "%%")
