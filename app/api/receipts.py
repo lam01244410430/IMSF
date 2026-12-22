@@ -791,7 +791,7 @@ def confirm_receipt(receipt_id: uuid.UUID,
             {"rid": receipt_id},
         ).scalar_one()
         total_amount = row[6]  # NUMERIC from the receipt row
-        if total_amount <= 0:
+        if total_amount <= 0 and lines_total > 0:
             # Upload rows start at 0.00 until structuring reads a total. A
             # structuring failure can therefore open review without any
             # machine-readable total. At that point the user-corrected line
