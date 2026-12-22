@@ -5,7 +5,7 @@
  * (API GET /households không trả member count).
  */
 import { Text, View } from '@tarojs/components'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import CreateHouseholdCard from '../../components/CreateHouseholdCard/CreateHouseholdCard'
 import PageHeader from '../../components/PageHeader/PageHeader'
 import OfflineBanner from '../../components/OfflineBanner/OfflineBanner'
@@ -15,7 +15,7 @@ import ListRow from '../../ui/primitives/ListRow'
 import { useTabBarSelected } from '../../hooks/useTabBarSelected'
 import { useIsDesktop } from '../../hooks/useIsDesktop'
 import { useSessionStore } from '../../store/session'
-import { listHouseholds, type Household } from '../../services/households'
+import { listHouseholds } from '../../services/households'
 import { logout } from '../../services/auth'
 import { goLogin, goMaintenance, goNotifications, goShopping, goSpending, goTransactions } from '../../config/routes'
 import { tokens } from '../../ui/tokens'
@@ -25,7 +25,6 @@ export default function Mine() {
   // FE-04 (§12.2): desktop has no bottom tab bar, so no room is reserved for it.
   const isDesktop = useIsDesktop()
   const session = useSessionStore()
-  const queryClient = useQueryClient()
   const householdsQuery = useQuery({
     queryKey: ['households'],
     queryFn: () => listHouseholds(),
@@ -66,14 +65,12 @@ export default function Mine() {
           </View>
         ) : (
           showCreateHousehold ? (
-            <CreateHouseholdCard
-              onCreated={(household) => {
-                queryClient.setQueryData<Household[]>(['households'], (old) => [
-                  ...(old ?? []).filter((item) => item.id !== household.id),
-                  household,
-                ])
-              }}
-            />
+            <>
+              <CreateHouseholdCard />
+              <Button variant='outline' onClick={handleLogout}>
+                退出登录
+              </Button>
+            </>
           ) : (
           <>
             <View style={{ backgroundColor: tokens.color.surface, borderRadius: tokens.shape.base }}>

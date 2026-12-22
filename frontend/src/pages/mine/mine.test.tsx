@@ -81,6 +81,7 @@ describe('Mine page', () => {
 
     renderMine()
     const createButton = await screen.findByRole('button', { name: '创建家庭账本' })
+    expect(screen.getByRole('button', { name: '退出登录' })).toBeTruthy()
     fireEvent.change(screen.getByLabelText('家庭账本名称'), { target: { value: '我们家' } })
     fireEvent.click(createButton)
 
