@@ -349,6 +349,14 @@ def test_image_403_other_household(db_engine):
                       headers=SERVICE_HEADERS).status_code == 404
 
 
+def test_empty_receipt_worker_enabled_is_unset_locally(monkeypatch):
+    from app.api.receipts import _receipt_worker_enabled
+
+    monkeypatch.delenv("ALTARE", raising=False)
+    monkeypatch.setenv("RECEIPT_WORKER_ENABLED", "")
+    assert _receipt_worker_enabled() is True
+
+
 def test_upload_disabled_on_altare_until_worker_is_configured(
         db_engine, monkeypatch):
     monkeypatch.setenv("ALTARE", "1")
@@ -357,13 +365,100 @@ def test_upload_disabled_on_altare_until_worker_is_configured(
     r = upload_fixture(hid)
     assert r.status_code == 503, r.text
     assert r.json()["detail"] == (
-        "Receipt processing is not available on this deployment")
+        "票据识别服务尚未在此部署环境启用，请稍后再试。")
     with db_engine.connect() as conn:
         count = conn.execute(
             text("SELECT count(*) FROM receipts WHERE household_id=:h"),
             {"h": hid},
         ).scalar_one()
     assert count == 0
+
+
+def test_upload_worker_and_image_use_object_storage(db_engine, monkeypatch):
+    import worker.main as worker_main
+    from tests.fake_s3 import FakeS3Client
+
+    fake_s3 = FakeS3Client()
+    monkeypatch.setenv("ALTARE", "1")
+    monkeypatch.setenv("RECEIPT_WORKER_ENABLED", "1")
+    monkeypatch.setenv("S3_BUCKET", "imsf-test-receipts")
+    monkeypatch.setenv("S3_ENDPOINT", "https://s3.example.test")
+    monkeypatch.setenv("S3_REGION", "eu")
+    monkeypatch.setattr("app.receipt_image_store._s3_client", lambda: fake_s3)
+    monkeypatch.setenv("OCR_PROVIDER", "mock")
+    monkeypatch.setattr(worker_main, "parse_receipt_text",
+                        lambda *a, **k: json.loads(json.dumps(CANNED_PARSED)))
+    hid = mk_household("Object storage")
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+
+    job = _pop_receipt_job(rid)
+    key = job.get("image_object_key")
+    assert key == f"receipts/{hid}/{rid}.png"
+    assert "image_path" not in job
+    assert len(fake_s3.objects) == 1
+    assert worker_main.process_job(job) == "completed"
+
+    with db_engine.connect() as conn:
+        stored_key = conn.execute(
+            text("SELECT image_object_key FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one()
+    assert stored_key == key
+    local = Path(os.environ["RECEIPT_STORAGE_DIR"]) / hid / f"{rid}.png"
+    assert not local.exists()
+
+    image = client.get(f"/api/v2/receipts/{rid}/image",
+                       headers=SERVICE_HEADERS)
+    assert image.status_code == 200, image.text
+    assert image.headers["content-type"].startswith("image/png")
+    assert image.content == (FIXTURES / "synthetic_receipt.png").read_bytes()
+
+
+def test_backfill_script_imports_when_run_by_path():
+    env = dict(os.environ)
+    env.pop("S3_BUCKET", None)
+    result = subprocess.run(
+        [sys.executable,
+         "scripts/migrate_receipt_images_to_object_storage.py"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 2, result.stderr
+    assert "S3_BUCKET is not configured" in result.stdout
+
+
+def test_backfill_copies_legacy_local_image_without_deleting_it(
+        db_engine, monkeypatch):
+    from scripts.migrate_receipt_images_to_object_storage import main
+    from tests.fake_s3 import FakeS3Client
+
+    hid = mk_household("Backfill object storage")
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    _pop_receipt_job(rid)  # discard the queue entry; this test only backfills
+    local = Path(os.environ["RECEIPT_STORAGE_DIR"]) / hid / f"{rid}.png"
+    assert local.exists()
+
+    fake_s3 = FakeS3Client()
+    monkeypatch.setenv("S3_BUCKET", "imsf-test-receipts")
+    monkeypatch.setattr("app.receipt_image_store._s3_client", lambda: fake_s3)
+    assert main() == 0
+
+    key = f"receipts/{hid}/{rid}.png"
+    assert fake_s3.objects[("imsf-test-receipts", key)][0] == local.read_bytes()
+    assert local.exists()
+    with db_engine.connect() as conn:
+        stored_key = conn.execute(
+            text("SELECT image_object_key FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one()
+    assert stored_key == key
 
 
 def test_upload_validation(db_engine):
