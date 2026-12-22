@@ -149,13 +149,12 @@ def test_discount_rate_is_not_invented_as_money():
     assert all("会员8折" not in line["raw_name"] for line in parsed["lines"])
 
 
-def test_unit_price_before_quantity_uses_quantity_column():
-    # Synthetic regression case: unit-price / quantity / amount columns.
-    parsed = parse_receipt_text(
-        "测试店\n苹果 3.50 2 7.00\n合计 7.00")
-    assert parsed["lines"][0]["raw_name"] == "苹果"
-    assert parsed["lines"][0]["quantity"] == 2
-    assert parsed["lines"][0]["price"] == 7.00
+def test_headerless_decimal_table_columns_are_not_guessed():
+    # Synthetic conservative case: 3.50 can be a unit price, but a fractional
+    # weight can also appear in the quantity column. Without the printed
+    # header the parser must not invent inventory quantity evidence.
+    with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
+        parse_receipt_text("测试店\n苹果 3.50 2 7.00\n合计 7.00")
 
 
 def test_whole_number_table_columns_use_printed_header_order():
@@ -168,6 +167,15 @@ def test_whole_number_table_columns_use_printed_header_order():
     parsed = parse_receipt_text(
         "测试店\n商品 单价 数量 金额\n苹果 3 2 6\n合计 6")
     assert parsed["lines"][0]["quantity"] == 2
+
+
+def test_subtotal_header_preserves_fractional_quantity_order():
+    # Synthetic regression case: 小计 is a common amount-column label and must
+    # preserve a quantity-first header just like 金额.
+    parsed = parse_receipt_text(
+        "测试店\n商品 数量 单价 小计\n苹果 0.5 20 10\n合计 10")
+    assert parsed["lines"][0]["quantity"] == 0.5
+    assert parsed["lines"][0]["price"] == 10
 
 
 def test_ambiguous_whole_number_table_columns_raise_parse_error():
@@ -191,13 +199,22 @@ def test_free_item_zero_price_columns_do_not_block_parsing():
     assert parsed["lines"][1]["price"] == 0
 
 
-def test_footer_mentions_do_not_override_column_inference():
+def test_zero_column_with_nonzero_line_amount_is_inconsistent():
+    # Synthetic conservative case: neither quantity-first nor unit-price-first
+    # can explain `2 0 6`; treating 2 as quantity would trust an OCR error.
+    with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
+        parse_receipt_text("测试店\n苹果 2 0 6\n合计 6")
+    with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
+        parse_receipt_text("测试店\n苹果 0 2 6\n合计 6")
+
+
+def test_footer_mentions_do_not_count_as_column_header():
     # Synthetic regression case: footer prose mentioning 数量/单价 is not a
-    # column header and must not reverse unit-price / quantity inference.
-    parsed = parse_receipt_text(
-        "测试店\n苹果 3.50 2 7.00\n"
-        "温馨提示 数量单价以店内公示为准\n合计 7.00")
-    assert parsed["lines"][0]["quantity"] == 2
+    # column header, so it cannot make ambiguous numeric columns parseable.
+    with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
+        parse_receipt_text(
+            "测试店\n苹果 3.50 2 7.00\n"
+            "温馨提示 数量单价以店内公示为准\n合计 7.00")
 
 
 def test_spaced_quantity_and_unit_still_parse():

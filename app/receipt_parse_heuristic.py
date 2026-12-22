@@ -180,8 +180,8 @@ def _looks_like_size_not_quantity(quantity: float, unit: str) -> bool:
         and quantity.is_integer()
 
 
-def _split_quantity(head: str,
-                    table_mode: str | None = None) -> tuple[str, float, str]:
+def _split_quantity(head: str, table_mode: str | None = None,
+                    line_amount: float | None = None) -> tuple[str, float, str]:
     x_match = X_QTY_RE.match(head)
     if x_match:
         name = _clean(x_match.group("name"))
@@ -205,27 +205,28 @@ def _split_quantity(head: str,
         first = float(table.group("first"))
         second = float(table.group("second"))
         # Chinese receipts commonly print unit-price / quantity / amount,
-        # while some use quantity / unit-price / amount. Use the printed
-        # header when OCR preserved it. Without that evidence, two unequal
-        # whole numbers are genuinely ambiguous (both multiply to the line
-        # amount), so guessing can silently put the unit price into inventory
-        # as a stock count. Decimal/integer pairs remain a documented
-        # heuristic: the integer is much more often the piece count.
+        # while some use quantity / unit-price / amount. Without a preserved
+        # column header those two factors are symmetric: decimal formatting
+        # does not prove which one is quantity (weight can be fractional) and
+        # guessing can silently corrupt inventory. The only headerless
+        # exceptions are equal columns, where both interpretations give the
+        # same quantity, and zero-priced free items, where zero cannot be a
+        # quantity. Anything inconsistent or ambiguous is parse failure, so
+        # the worker preserves the receipt for review instead of inventing a
+        # stock count.
         if table_mode == "quantity_first":
             quantity = first
         elif table_mode == "unit_price_first":
             quantity = second
-        elif first == second:
+        elif first == second and first > 0:
             quantity = first
-        elif first == 0 and second > 0:
+        elif line_amount == 0 and first == 0 and second > 0:
             quantity = second
-        elif second == 0 and first > 0:
+        elif line_amount == 0 and second == 0 and first > 0:
             quantity = first
-        elif first.is_integer() and second.is_integer():
-            raise HeuristicReceiptParseError(
-                "ambiguous whole-number quantity/unit-price columns")
         else:
-            quantity = first if first.is_integer() and not second.is_integer() else second
+            raise HeuristicReceiptParseError(
+                "ambiguous quantity/unit-price columns")
         if name:
             return name, quantity, "件"
 
@@ -249,7 +250,7 @@ def _parse_item_line(line: str, table_mode: str | None = None) -> dict | None:
         price = _number(end.group("amount"))
     except ValueError:
         return None
-    raw_name, quantity, unit = _split_quantity(head, table_mode)
+    raw_name, quantity, unit = _split_quantity(head, table_mode, price)
     raw_name = raw_name.strip(" ，,;；")
     if not raw_name:
         return None
@@ -270,7 +271,8 @@ def _table_mode(lines: list[str]) -> str | None:
         quantity_at = compact.find("数量")
         unit_price_at = compact.find("单价")
         if (quantity_at >= 0 and unit_price_at >= 0
-                and "金额" in compact and not re.search(r"\d", compact)
+                and any(word in compact for word in ("金额", "小计", "总价"))
+                and not re.search(r"\d", compact)
                 and len(compact) <= 30):
             if quantity_at < unit_price_at:
                 return "quantity_first"
