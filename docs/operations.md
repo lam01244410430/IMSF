@@ -123,6 +123,16 @@ same secret variables; never print or commit those values.
   embedding service is unreachable). Re-check citations when Lam restarts
   the GPU. Everything else on the website works without the GPU.
 
+## Web browser hardening headers
+
+- `web/vercel.json` applies baseline response headers to every route:
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: strict-origin-when-cross-origin`, and a restrictive
+  `Permissions-Policy` for browser features the app does not use. Vercel
+  already emits HSTS on the HTTPS production hostname. A full CSP is still
+  deferred because the pre-paint theme script is inline; do not add one
+  blindly without moving or hashing that script.
+
 ## Dark mode + header (Dashboard Phase A, 2026-11-22)
 
 - Two DaisyUI themes in `web/src/index.css`: `imsf-swiss` (light,

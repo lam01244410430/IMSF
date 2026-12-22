@@ -1,16 +1,62 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "images": {
-    "sizes": [256, 320],
-    "qualities": [65],
-    "formats": ["image/webp"],
+    "sizes": [
+      256,
+      320
+    ],
+    "qualities": [
+      65
+    ],
+    "formats": [
+      "image/webp"
+    ],
     "remotePatterns": [
-      { "protocol": "https", "hostname": "monngonmoingay.com", "port": "", "pathname": "/wp-content/uploads/**" },
-      { "protocol": "https", "hostname": "i3r.meishitx.com", "port": "", "pathname": "/atta/recipe/**" }
+      {
+        "protocol": "https",
+        "hostname": "monngonmoingay.com",
+        "port": "",
+        "pathname": "/wp-content/uploads/**"
+      },
+      {
+        "protocol": "https",
+        "hostname": "i3r.meishitx.com",
+        "port": "",
+        "pathname": "/atta/recipe/**"
+      }
     ]
   },
   "rewrites": [
-    { "destination": "https://imsf.go.altare.global/api/:path*", "source": "/api/:path*" },
-    { "destination": "/index.html", "source": "/(.*)" }
+    {
+      "destination": "https://imsf.go.altare.global/api/:path*",
+      "source": "/api/:path*"
+    },
+    {
+      "destination": "/index.html",
+      "source": "/(.*)"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()"
+        }
+      ]
+    }
   ]
 }
