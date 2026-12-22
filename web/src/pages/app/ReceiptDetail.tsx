@@ -316,6 +316,7 @@ export function ReceiptDetailPage() {
   const currency = resolveCurrency(detail.currency)
   const linesSum = round2(drafts.reduce((acc, d) => acc + (draftPrice(d) || 0), 0))
   const machineTotalMissing = detail.total_amount <= 0 && detail.total_amount_present === false
+  const machineTotalZero = detail.total_amount === 0 && detail.total_amount_present === true
   // When OCR/structuring could not read any total, the backend treats the
   // user-corrected line sum as the human-approved total at confirm time.
   // Use that same effective total for the client-side gate. An explicitly
@@ -484,7 +485,9 @@ export function ReceiptDetailPage() {
                 <span>
                   {machineTotalMissing
                     ? `差异 未识别总计，将按行小计合计 ${formatMoney(linesSum, currency)} 确认`
-                    : `差异 ${formatMoney(recon.diff, currency)}（${recon.pct}%）${recon.withinThreshold ? ' · 在 2% 以内' : ' · 超出 2%，请核对'}`}
+                    : machineTotalZero
+                      ? `差异 ${formatMoney(recon.diff, currency)}；机器识别总计为 0，无法确认支出`
+                      : `差异 ${formatMoney(recon.diff, currency)}（${recon.pct}%）${recon.withinThreshold ? ' · 在 2% 以内' : ' · 超出 2%，请核对'}`}
                 </span>
               </div>
               {confirmError && (
@@ -517,7 +520,9 @@ export function ReceiptDetailPage() {
                 <p className="page-note">
                   {machineTotalMissing
                     ? '请至少填写一行有效金额后才能确认。'
-                    : '差异超出 2% 时无法确认，请先核对各行金额。'}
+                    : machineTotalZero
+                      ? '机器识别总计为 0 时无法确认支出，请重新识别或核对原图。'
+                      : '差异超出 2% 时无法确认，请先核对各行金额。'}
                 </p>
               )}
             </>

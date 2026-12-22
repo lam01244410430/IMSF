@@ -304,6 +304,8 @@ describe('ReceiptDetailPage review editing', () => {
     renderPage()
     expect(await screen.findByText('大米 5kg')).toBeDefined()
 
+    expect(screen.getByText(/机器识别总计为 0，无法确认支出/)).toBeDefined()
+    expect(screen.getByText('机器识别总计为 0 时无法确认支出，请重新识别或核对原图。')).toBeDefined()
     const button = screen.getByRole('button', { name: '确认入库记账' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     fireEvent.click(button)
