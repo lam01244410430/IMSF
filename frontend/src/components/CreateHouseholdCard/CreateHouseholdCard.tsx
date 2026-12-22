@@ -4,6 +4,7 @@
  * Mini Program mới rời trạng thái mọi tab đều trống.
  */
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Text, View } from '@tarojs/components'
 import Button from '../../ui/primitives/Button'
 import TextField from '../../ui/primitives/TextField'
@@ -18,6 +19,7 @@ export interface CreateHouseholdCardProps {
 }
 
 export default function CreateHouseholdCard({ onCreated }: CreateHouseholdCardProps) {
+  const queryClient = useQueryClient()
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -31,7 +33,15 @@ export default function CreateHouseholdCard({ onCreated }: CreateHouseholdCardPr
     setError(null)
     setLoading(true)
     try {
+      // A household list fetched just before onboarding can still be in
+      // flight with the old empty result. Cancel it so that stale response
+      // cannot overwrite the created household and offer creation again.
+      await queryClient.cancelQueries({ queryKey: ['households'] })
       const household = await createHousehold(trimmed)
+      queryClient.setQueryData<Household[]>(['households'], (old) => [
+        ...(old ?? []).filter((item) => item.id !== household.id),
+        household,
+      ])
       useSessionStore.getState().addHousehold(household)
       showToast('家庭账本已创建', 'success')
       onCreated?.(household)
