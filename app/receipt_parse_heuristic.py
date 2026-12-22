@@ -25,6 +25,7 @@ class HeuristicReceiptParseError(RuntimeError):
 # amount due/total keywords.
 TOTAL_PRIORITIES = (
     ("实付", 50),
+    ("价税合计", 45),
     ("应付", 40),
     ("总计", 35),
     ("合计", 30),
@@ -59,13 +60,17 @@ AMOUNT_RE = re.compile(r"-?\d[\d,]*(?:\.\d{1,2})?")
 QTY_UNIT_RE = re.compile(
     rf"^(?P<name>.*?)(?P<qty>\d+(?:\.\d+)?)(?P<unit>{UNIT_PATTERN})\s*$"
 )
+SPACED_QTY_UNIT_RE = re.compile(
+    rf"^(?P<name>.+?)\s+(?P<qty>\d+(?:\.\d+)?)\s+"
+    rf"(?P<unit>{UNIT_PATTERN})\s*$"
+)
 X_QTY_RE = re.compile(
     r"^(?P<name>.+?)(?:\s+)?[xX×]\s*(?P<qty>\d+(?:\.\d+)?)"
     r"\s*(?P<unit>件|份|个|瓶|盒|袋|包)?\s*$"
 )
 TABLE_QTY_RE = re.compile(
-    r"^(?P<name>.+?)\s+(?P<qty>\d+(?:\.\d+)?)\s+"
-    r"(?P<unit_price>\d+(?:\.\d+)?)$"
+    r"^(?P<name>.+?)\s+(?P<first>\d+(?:\.\d+)?)\s+"
+    r"(?P<second>\d+(?:\.\d+)?)$"
 )
 TRAILING_COUNT_RE = re.compile(
     r"^(?P<name>.+?)\s+(?P<qty>\d+(?:\.\d+)?)$"
@@ -179,19 +184,27 @@ def _split_quantity(head: str) -> tuple[str, float, str]:
         if name:
             return name, quantity, unit
 
-    qty_unit = QTY_UNIT_RE.match(head)
-    if qty_unit:
-        name = _clean(qty_unit.group("name"))
-        quantity = float(qty_unit.group("qty"))
-        unit = qty_unit.group("unit")
-        if name and not _looks_like_size_not_quantity(quantity, unit):
-            return name, quantity, unit
+    for qty_unit_re in (QTY_UNIT_RE, SPACED_QTY_UNIT_RE):
+        qty_unit = qty_unit_re.match(head)
+        if qty_unit:
+            name = _clean(qty_unit.group("name"))
+            quantity = float(qty_unit.group("qty"))
+            unit = qty_unit.group("unit")
+            if name and not _looks_like_size_not_quantity(quantity, unit):
+                return name, quantity, unit
 
     table = TABLE_QTY_RE.match(head)
     if table:
         name = _clean(table.group("name"))
+        first = float(table.group("first"))
+        second = float(table.group("second"))
+        # Chinese receipts commonly print unit-price / quantity / amount,
+        # while some use quantity / unit-price / amount. An integer beside a
+        # decimal is much more likely to be the piece count; otherwise prefer
+        # the second column, matching the dominant unit-price-first layout.
+        quantity = first if first.is_integer() and not second.is_integer() else second
         if name:
-            return name, float(table.group("qty")), "件"
+            return name, quantity, "件"
 
     trailing = TRAILING_COUNT_RE.match(head)
     if trailing:

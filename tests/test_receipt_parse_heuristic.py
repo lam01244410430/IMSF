@@ -147,3 +147,29 @@ def test_discount_rate_is_not_invented_as_money():
     parsed = parse_receipt_text(
         "测试店\n鸡蛋 1盒 12.80\n会员8折\n合计 12.80")
     assert all("会员8折" not in line["raw_name"] for line in parsed["lines"])
+
+
+def test_unit_price_before_quantity_uses_quantity_column():
+    # Synthetic regression case: unit-price / quantity / amount columns.
+    parsed = parse_receipt_text(
+        "测试店\n苹果 3.50 2 7.00\n合计 7.00")
+    assert parsed["lines"][0]["raw_name"] == "苹果"
+    assert parsed["lines"][0]["quantity"] == 2
+    assert parsed["lines"][0]["price"] == 7.00
+
+
+def test_spaced_quantity_and_unit_still_parse():
+    # Synthetic OCR spacing variant of `鸡蛋1盒12.80`.
+    parsed = parse_receipt_text(
+        "测试店\n鸡蛋 1 盒 12.80\n合计 12.80")
+    assert parsed["lines"][0]["raw_name"] == "鸡蛋"
+    assert parsed["lines"][0]["quantity"] == 1
+    assert parsed["lines"][0]["unit"] == "盒"
+
+
+def test_tax_inclusive_invoice_total_wins_over_untaxed_subtotal():
+    # Synthetic e-invoice regression case: 合计金额 is pre-tax while
+    # 价税合计 is the amount actually chargeable.
+    parsed = parse_receipt_text(
+        "测试店\n办公用品 10.00\n合计金额 10.00\n价税合计(小写) 11.30")
+    assert parsed["total_amount"] == 11.30
