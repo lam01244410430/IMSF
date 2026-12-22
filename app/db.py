@@ -32,5 +32,6 @@ def get_redis() -> redis.Redis:
 
 
 QUEUE_KEY = "imsf:receipt-jobs"
+RECEIPT_WORKER_HEARTBEAT_KEY = "imsf:receipt-worker:heartbeat"
 IDEMPOTENCY_PREFIX = "imsf:idempotency:"
 IDEMPOTENCY_TTL_SECONDS = 24 * 3600  # design §5: 24h

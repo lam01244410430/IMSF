@@ -30,7 +30,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import text
 
 from app.auth import Identity, get_admin_user_ids, require_admin
-from app.db import QUEUE_KEY, get_engine, get_redis
+from app.db import (QUEUE_KEY, RECEIPT_WORKER_HEARTBEAT_KEY, get_engine,
+                    get_redis)
 from app.rag import EMBEDDING_MODEL
 
 log = logging.getLogger("imsf-admin")
@@ -236,16 +237,32 @@ def _gpu_expected_off() -> bool:
         in ("1", "true", "yes")
 
 
-def _receipt_worker_state(conn) -> dict:
-    """Real receipt-pipeline state; heartbeat is honestly unknown.
+def _worker_heartbeat_state() -> dict:
+    """Read the worker liveness heartbeat without inventing a state.
 
-    There is no worker heartbeat mechanism in the codebase
-    (worker/main.py only consumes the Redis list and updates
-    receipts.status) — status is therefore always "unknown" and
-    heartbeat_at null, never fabricated. Queue depth comes from the
-    live Redis list; running/failed/oldest/last-completed come from
-    the receipts table.
+    A present key is fresh by construction because the worker writes it with
+    a short TTL. When it is absent, report unavailable only if this deployment
+    accepts receipt work; otherwise the worker may intentionally be disabled
+    and the honest state remains unknown.
     """
+    try:
+        heartbeat_at = get_redis().get(RECEIPT_WORKER_HEARTBEAT_KEY)
+    except Exception as exc:  # noqa: BLE001 — report, never raise
+        log.warning("admin health: worker heartbeat read failed: %s", exc)
+        return {"at": None, "status": "unknown"}
+    if heartbeat_at:
+        return {"at": heartbeat_at, "status": "healthy"}
+    try:
+        from app.api.receipts import _receipt_worker_enabled
+        enabled = _receipt_worker_enabled()
+    except Exception as exc:  # noqa: BLE001 — report, never raise
+        log.warning("admin health: worker enabled check failed: %s", exc)
+        return {"at": None, "status": "unknown"}
+    return {"at": None, "status": "unavailable" if enabled else "unknown"}
+
+
+def _receipt_worker_state(conn) -> dict:
+    """Real receipt-pipeline state from Redis plus the receipts table."""
     try:
         queued = get_redis().llen(QUEUE_KEY)
     except Exception as exc:  # noqa: BLE001 — report, never raise
@@ -265,9 +282,12 @@ def _receipt_worker_state(conn) -> dict:
         text("SELECT MAX(processed_at) FROM receipts"
              " WHERE status = 'completed'"),
     ).scalar_one_or_none()
-    return {"status": "unknown", "queued": queued, "running": running,
-            "failed": failed, "oldest_waiting": _iso(oldest),
-            "last_completed": _iso(last_completed), "heartbeat_at": None}
+    heartbeat = _worker_heartbeat_state()
+    return {"status": heartbeat["status"], "queued": queued,
+            "running": running, "failed": failed,
+            "oldest_waiting": _iso(oldest),
+            "last_completed": _iso(last_completed),
+            "heartbeat_at": heartbeat["at"]}
 
 
 # --- 1. GET /me ------------------------------------------------------------
@@ -669,7 +689,7 @@ def get_jobs(limit: int = Query(20)):
                 "status": r[4], "notifications_created": r[5],
                 "error": r[6], "duration_ms": r[7]} for r in rows]
     return {"cron": cron, "history": history,
-            "worker_heartbeat": {"at": None, "status": "unknown"}}
+            "worker_heartbeat": _worker_heartbeat_state()}
 
 
 # --- 9. GET /receipt-jobs ---------------------------------------------------
