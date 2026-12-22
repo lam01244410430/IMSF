@@ -119,6 +119,49 @@ describe('Mine page', () => {
     expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('')
   })
 
+  it('rời trang khi vẫn đăng nhập không làm mất household vừa tạo', async () => {
+    useSessionStore.setState({ currentHouseholdId: null, households: [] })
+    let resolveCreate: ((value: { statusCode: number; data: unknown }) => void) | undefined
+    vi.mocked(taroMock.request).mockImplementation((opts) => {
+      if (opts.method === 'POST') {
+        return new Promise<{ statusCode: number; data: unknown }>((resolve) => {
+          resolveCreate = resolve
+        }) as never
+      }
+      return Promise.resolve({ statusCode: 200, data: [] }) as never
+    })
+
+    const view = renderMine()
+    const createButton = await screen.findByRole('button', { name: '创建家庭账本' })
+    fireEvent.change(screen.getByLabelText('家庭账本名称'), { target: { value: '我们家' } })
+    fireEvent.click(createButton)
+    await waitFor(() => {
+      expect(taroMock.request).toHaveBeenCalledWith(expect.objectContaining({ method: 'POST' }))
+    })
+
+    view.unmount()
+    await act(async () => {
+      resolveCreate?.({
+        statusCode: 201,
+        data: {
+          id: 'hh-created-away',
+          name: '我们家',
+          default_currency: 'CNY',
+          timezone: 'Asia/Shanghai',
+          locale: 'zh-CN',
+          created_at: null,
+          role: 'owner',
+        },
+      })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(useSessionStore.getState().isLoggedIn).toBe(true)
+    expect(useSessionStore.getState().currentHouseholdId).toBe('hh-created-away')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('hh-created-away')
+  })
+
   it('account không có household có thể tạo household ngay từ Mine', async () => {
     useSessionStore.setState({ currentHouseholdId: null, households: [] })
     vi.mocked(taroMock.request)

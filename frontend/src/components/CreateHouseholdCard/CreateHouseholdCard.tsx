@@ -37,16 +37,19 @@ export default function CreateHouseholdCard({ onCreated }: CreateHouseholdCardPr
     }
     setError(null)
     setLoading(true)
+    const creatingUserId = useSessionStore.getState().user?.id ?? null
     try {
       // A household list fetched just before onboarding can still be in
       // flight with the old empty result. Cancel it so that stale response
       // cannot overwrite the created household and offer creation again.
       await queryClient.cancelQueries({ queryKey: ['households'] })
       const household = await createHousehold(trimmed)
-      // Logout/unmount cannot cancel the POST already accepted by the server,
-      // but it must cancel the client-side effects: rewriting the household
-      // selection after logout would undo part of logout.
-      if (!mountedRef.current || !useSessionStore.getState().isLoggedIn) return
+      // Logout cannot cancel the POST already accepted by the server, but it
+      // must cancel the client-side effects: rewriting the household selection
+      // after logout would undo part of logout. Merely leaving the page is not
+      // a cancellation; the household still has to become usable immediately.
+      const session = useSessionStore.getState()
+      if (!session.isLoggedIn || (session.user?.id ?? null) !== creatingUserId) return
       queryClient.setQueryData<Household[]>(['households'], (old) => [
         ...(old ?? []).filter((item) => item.id !== household.id),
         household,
