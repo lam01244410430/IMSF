@@ -240,6 +240,28 @@ def test_idempotency_falls_back_to_database_when_redis_mapping_is_lost(
     assert n == 1
 
 
+def test_idempotency_retry_requeues_pending_receipt_when_initial_job_is_lost(
+        db_engine):
+    hid = mk_household()
+    key = f"test-{uuid.uuid4()}"
+    r1 = upload_fixture(hid, idem_key=key)
+    assert r1.status_code == 202, r1.text
+    rid = r1.json()["id"]
+    original = _pop_receipt_job(rid)
+    assert original["receipt_id"] == rid
+
+    r2 = upload_fixture(hid, idem_key=key)
+    assert r2.status_code == 202, r2.text
+    assert r2.json()["id"] == rid
+    assert r2.json()["status"] == "pending"
+    replacement = _pop_receipt_job(rid)
+    assert replacement["receipt_id"] == rid
+    assert replacement["household_id"] == hid
+    assert replacement["attempts"] == 0
+    assert replacement["recovery"] is True
+    assert "image_path" in replacement or "image_object_key" in replacement
+
+
 def test_idempotency_database_fallback_works_when_redis_is_unavailable(
         db_engine, monkeypatch):
     import redis.exceptions
@@ -830,6 +852,33 @@ def test_transient_ocr_failure_retries_bounded_and_preserves_receipt(db_engine, 
     assert detail["processed_at"] is not None
     assert detail["ocr_raw_text"] is None
     assert detail["lines"] == []
+
+
+def test_recovery_job_does_not_restart_terminal_failed_receipt(
+        db_engine, monkeypatch):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+    job["recovery"] = True
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET status='failed' WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+
+    calls = []
+
+    def forbidden_ocr(_image_bytes):
+        calls.append(1)
+        raise AssertionError("recovery job must skip terminal failed receipt")
+
+    monkeypatch.setattr(worker_main, "run_ocr", forbidden_ocr)
+    assert worker_main.process_job(job) == "failed"
+    assert calls == []
 
 
 def test_malformed_ocr_response_is_retried_as_provider_failure(db_engine, monkeypatch):

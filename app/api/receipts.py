@@ -133,6 +133,45 @@ _RECEIPT_COLS = ("id, household_id, uploaded_by_user_id, image_url,"
                  " store_name, purchased_at, total_amount, currency,"
                  " status, ocr_raw_text, error_message, processed_at,"
                  " created_at, updated_at, processing_started_at")
+_RECEIPT_IDEMPOTENCY_COLS = _RECEIPT_COLS + ", image_object_key"
+
+
+def _receipt_image_reference(household_id, receipt_id, object_key):
+    if object_key:
+        return {"image_object_key": object_key}
+    candidates = sorted((_storage_dir() / str(household_id)).glob(
+        f"{receipt_id}.*"))
+    if not candidates:
+        return None
+    return {"image_path": str(candidates[0])}
+
+
+def _existing_receipt_response(row, redis_client) -> dict:
+    """Return an idempotent retry, recovering a receipt whose job was lost.
+
+    A retry cannot distinguish a lost initial ``rpush`` from a job that is
+    merely waiting. Recovery copies are safe to duplicate because the worker
+    claims them only while the receipt is still pending; they skip once the
+    original starts or reaches a terminal state.
+    """
+    if row[8] == "pending":
+        image_ref = _receipt_image_reference(row[1], row[0], row[15])
+        if image_ref is None:
+            log.warning("receipt=%s idempotent retry cannot find image",
+                        row[0])
+        else:
+            try:
+                redis_client.rpush(QUEUE_KEY, json.dumps({
+                    "receipt_id": str(row[0]),
+                    "household_id": str(row[1]),
+                    "attempts": 0,
+                    "recovery": True,
+                    **image_ref,
+                }))
+            except Exception as exc:  # noqa: BLE001 — best-effort recovery
+                log.warning("receipt=%s idempotent retry requeue failed: %s",
+                            row[0], exc)
+    return {"id": str(row[0]), "status": row[8]}
 
 
 class ConfirmLine(BaseModel):
@@ -224,22 +263,23 @@ async def upload_receipt(
         if existing:
             with engine.connect() as conn:
                 row = conn.execute(
-                    text(f"SELECT {_RECEIPT_COLS} FROM receipts WHERE id=:rid"
+                    text(f"SELECT {_RECEIPT_IDEMPOTENCY_COLS} FROM receipts"
+                         " WHERE id=:rid"
                          " AND created_at > now() - interval '24 hours'"),
                     {"rid": uuid.UUID(existing)},
                 ).first()
             if row:
-                return {"id": str(row[0]), "status": row[8]}
+                return _existing_receipt_response(row, redis_client)
         with engine.connect() as conn:
             row = conn.execute(
-                text(f"SELECT {_RECEIPT_COLS} FROM receipts"
+                text(f"SELECT {_RECEIPT_IDEMPOTENCY_COLS} FROM receipts"
                      " WHERE household_id=:h"
                      " AND idempotency_key_hash=:hash"
                      " AND created_at > now() - interval '24 hours'"),
                 {"h": household_id, "hash": idem_hash},
             ).first()
         if row:
-            return {"id": str(row[0]), "status": row[8]}
+            return _existing_receipt_response(row, redis_client)
         # Expire old metadata before writing the new image so normal reuse
         # after 24h does not depend on the unique-violation recovery path.
         with engine.begin() as conn:
@@ -323,14 +363,14 @@ async def upload_receipt(
             # joining it to the database insert.
             with engine.connect() as conn:
                 row = conn.execute(
-                    text(f"SELECT {_RECEIPT_COLS} FROM receipts"
+                    text(f"SELECT {_RECEIPT_IDEMPOTENCY_COLS} FROM receipts"
                          " WHERE household_id=:h"
                          " AND idempotency_key_hash=:hash"
                          " AND created_at > now() - interval '24 hours'"),
                     {"h": household_id, "hash": idem_hash},
                 ).first()
             if row:
-                return {"id": str(row[0]), "status": row[8]}
+                return _existing_receipt_response(row, redis_client)
             if attempt == 1:
                 raise
             # Lazy expiry: the hash remains on the old receipt until the key
