@@ -52,6 +52,11 @@ UNITS = (
 UNIT_PATTERN = "|".join(sorted((re.escape(unit) for unit in UNITS), key=len,
                                reverse=True))
 
+COLUMN_HEADER_TOKENS = tuple(sorted((
+    "商品名称", "项目名称", "商品", "品名", "项目", "名称",
+    "数量", "单价", "金额", "小计", "总价", "单位",
+), key=len, reverse=True))
+
 END_AMOUNT_RE = re.compile(
     r"^(?P<head>.*?)\s*(?:[¥￥]\s*)?"
     r"(?P<amount>(?<![:\d])-?\d[\d,]*(?:\.\d{1,2})?)\s*(?:元)?\s*$"
@@ -239,12 +244,18 @@ def _split_quantity(head: str, table_mode: str | None = None,
         raise HeuristicReceiptParseError(
             "ambiguous trailing numeric quantity")
 
-    # Compact OCR can concatenate a bare quantity onto the product name
-    # (`牛奶250ml3`). A final digit is therefore evidence of ambiguity, not a
-    # safe implicit quantity of one.
+    # Compact OCR can concatenate a bare quantity onto a measurement unit
+    # (`牛奶250ml3`) or directly onto a Chinese name (`牛奶3`). Those endings
+    # are ambiguous. Alphanumeric model suffixes such as `维生素B12` are not:
+    # treating every final digit as a quantity marker would reject ordinary
+    # product names on name/amount-only receipts.
     if re.search(r"\d$", head):
-        raise HeuristicReceiptParseError(
-            "ambiguous trailing numeric quantity")
+        compact_measurement_qty = re.search(
+            r"(?:千克|公斤|kg|克|g|升|l|毫升|ml)\d+$", head, re.IGNORECASE)
+        alphanumeric_model = re.search(r"[A-Za-z]\d+$", head)
+        if compact_measurement_qty or not alphanumeric_model:
+            raise HeuristicReceiptParseError(
+                "ambiguous trailing numeric quantity")
 
     return head, 1, "件"
 
@@ -275,6 +286,13 @@ def _parse_item_line(line: str, table_mode: str | None = None) -> dict | None:
     }
 
 
+def _looks_like_column_header(compact: str) -> bool:
+    residue = compact.strip(" /|_-—:：,，")
+    for token in COLUMN_HEADER_TOKENS:
+        residue = residue.replace(token, "")
+    return not residue.strip(" /|_-—:：,，")
+
+
 def _table_mode(lines: list[str]) -> str | None:
     for line in lines:
         compact = line.replace(" ", "")
@@ -283,7 +301,8 @@ def _table_mode(lines: list[str]) -> str | None:
         amount_column = any(
             word in compact for word in ("金额", "小计", "总价"))
         header_like = (amount_column and not re.search(r"\d", compact)
-                       and len(compact) <= 30)
+                       and len(compact) <= 30
+                       and _looks_like_column_header(compact))
         if quantity_at >= 0 and unit_price_at >= 0 and header_like:
             if quantity_at < unit_price_at:
                 return "quantity_first"

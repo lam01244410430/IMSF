@@ -167,6 +167,15 @@ def test_headerless_trailing_numeric_quantities_are_not_guessed():
         parse_receipt_text("测试店\n牛奶250ml3 12.00\n合计 12.00")
 
 
+def test_alphanumeric_product_model_suffix_is_not_quantity():
+    # Synthetic regression case: name/amount-only receipts can contain model
+    # suffixes such as vitamin B12; those are product names, not quantities.
+    parsed = parse_receipt_text(
+        "测试店\n维生素B12 25.00\n合计 25.00")
+    assert parsed["lines"][0]["raw_name"] == "维生素B12"
+    assert parsed["lines"][0]["quantity"] == 1
+
+
 def test_whole_number_table_columns_use_printed_header_order():
     # Synthetic regression case: 2 × 3 = 6 is ambiguous unless the receipt
     # header says whether quantity or unit price comes first.
@@ -219,12 +228,16 @@ def test_zero_column_with_nonzero_line_amount_is_inconsistent():
 
 
 def test_footer_mentions_do_not_count_as_column_header():
-    # Synthetic regression case: footer prose mentioning 数量/单价 is not a
-    # column header, so it cannot make ambiguous numeric columns parseable.
+    # Synthetic regression case: footer prose mentioning table-column words
+    # is not a column header, even when it mentions all three concepts.
     with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
         parse_receipt_text(
             "测试店\n苹果 3.50 2 7.00\n"
             "温馨提示 数量单价以店内公示为准\n合计 7.00")
+    with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
+        parse_receipt_text(
+            "测试店\n苹果 3.50 2 7.00\n"
+            "温馨提示 数量单价小计以店内公示为准\n合计 7.00")
 
 
 def test_spaced_quantity_and_unit_still_parse():
