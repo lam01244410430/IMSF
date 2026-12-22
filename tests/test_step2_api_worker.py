@@ -260,6 +260,35 @@ def test_idempotency_retry_requeues_pending_receipt_when_initial_job_is_lost(
     assert replacement["attempts"] == 0
     assert replacement["recovery"] is True
     assert "image_path" in replacement or "image_object_key" in replacement
+    with db_engine.connect() as conn:
+        marked = conn.execute(
+            text("SELECT recovery_enqueued_at IS NOT NULL"
+                 " FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one()
+    assert marked is True
+
+    # A repeated retry inside the stale window must not keep adding copies to
+    # Redis. Once the marker is older than the recovery window, another retry
+    # may replace a copy that was lost again.
+    r3 = upload_fixture(hid, idem_key=key)
+    assert r3.status_code == 202, r3.text
+    assert r3.json()["id"] == rid
+    from app.db import QUEUE_KEY, get_redis
+    queued = [json.loads(raw) for raw in get_redis().lrange(QUEUE_KEY, 0, -1)]
+    assert [job for job in queued if job.get("receipt_id") == rid] == []
+
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET recovery_enqueued_at="
+                 " now() - interval '20 minutes' WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+    r4 = upload_fixture(hid, idem_key=key)
+    assert r4.status_code == 202, r4.text
+    replacement_after_expiry = _pop_receipt_job(rid)
+    assert replacement_after_expiry["receipt_id"] == rid
+    assert replacement_after_expiry["recovery"] is True
 
 
 def test_idempotency_database_fallback_works_when_redis_is_unavailable(

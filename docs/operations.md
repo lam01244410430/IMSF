@@ -56,7 +56,9 @@ documentation; console-only values are explicitly marked as external.
   `failed`, `needs_review`, or `completed` receipts. If the initial upload
   enqueue itself fails, the new receipt remains `pending` with delayed-service
   copy so this scan can recover it automatically after Redis/Valkey returns.
-  Keep the defaults unless
+  Idempotent upload retries use the same durable marker to rate-limit recovery
+  copies, so repeated client retries cannot fill the queue while a copy is
+  already inside the current stale window. Keep the defaults unless
   measured OCR latency requires a longer stale threshold. A daemon heartbeat
   thread writes `imsf:receipt-worker:heartbeat` every
   `RECEIPT_WORKER_HEARTBEAT_INTERVAL_SECONDS` (default 5) with TTL
