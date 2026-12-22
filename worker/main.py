@@ -412,10 +412,12 @@ def process_job(job: dict) -> str:
             conn.execute(
                 text("UPDATE receipts SET store_name=:store,"
                      " purchased_at=:purchased, total_amount=:total,"
+                     " total_amount_present=:total_present,"
                      " currency=:cur, ocr_raw_text=:ocr,"
                      " updated_at=now() WHERE id=:rid"),
                 {"store": store_name, "purchased": purchased_at,
                  "total": _dec(total) if total is not None else Decimal("0"),
+                 "total_present": total is not None,
                  "cur": currency, "ocr": ocr_text, "rid": receipt_id},
             )
             resolved = []  # (line dict, canon entry|None, line_id)

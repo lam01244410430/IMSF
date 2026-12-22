@@ -638,8 +638,8 @@ def confirm_receipt(receipt_id: uuid.UUID,
     engine = get_engine()
     with engine.begin() as conn:
         row = conn.execute(
-            text(f"SELECT {_RECEIPT_COLS} FROM receipts WHERE id=:rid"
-                 " FOR UPDATE"),
+            text(f"SELECT {_RECEIPT_COLS}, total_amount_present"
+                 " FROM receipts WHERE id=:rid FOR UPDATE"),
             {"rid": receipt_id},
         ).first()
         if not row:
@@ -791,17 +791,18 @@ def confirm_receipt(receipt_id: uuid.UUID,
             {"rid": receipt_id},
         ).scalar_one()
         total_amount = row[6]  # NUMERIC from the receipt row
-        if total_amount <= 0 and lines_total > 0:
-            # Upload rows start at 0.00 until structuring reads a total. A
-            # structuring failure can therefore open review without any
-            # machine-readable total. At that point the user-corrected line
-            # set is the only available evidence; confirming it is an explicit
-            # human approval of its sum. When OCR did read a non-zero total,
-            # the independent §6.4 reconciliation check below still applies.
+        if total_amount <= 0 and lines_total > 0 and not row[15]:
+            # Upload rows start at 0.00 with total_amount_present=false until
+            # structuring reads a total. A missing machine total can therefore
+            # open review without evidence. At that point the user-corrected
+            # line set is the only available evidence; confirming it is an
+            # explicit human approval of its sum. An explicitly read zero total
+            # (total_amount_present=true) must never be overwritten this way.
             total_amount = lines_total
             conn.execute(
                 text("UPDATE receipts SET total_amount=:total,"
-                     " updated_at=now() WHERE id=:rid"),
+                     " total_amount_present=true, updated_at=now()"
+                     " WHERE id=:rid"),
                 {"total": total_amount, "rid": receipt_id},
             )
         ok, error_msg = check_reconciliation(lines_total, total_amount)
