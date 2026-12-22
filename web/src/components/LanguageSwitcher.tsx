@@ -201,7 +201,7 @@ export function LanguageSwitcher({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={panelId}
-        aria-label={t['lang.label']}
+        aria-label={`${current.short} — ${t['lang.label']}`}
         onClick={(event) => {
           // A keyboard-triggered click has detail === 0; a mouse
           // click has detail >= 1.

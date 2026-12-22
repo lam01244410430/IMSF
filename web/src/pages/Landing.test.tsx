@@ -238,7 +238,7 @@ describe('footer', () => {
 describe('language switching', () => {
   it('switching to English changes the landing copy on the same route', () => {
     renderLanding()
-    const triggers = screen.getAllByLabelText('语言')
+    const triggers = screen.getAllByRole('button', { name: /语言/ })
     fireEvent.click(triggers[0] as HTMLElement)
     fireEvent.click(screen.getByRole('menuitemradio', { name: /English/ }))
     expect(
@@ -258,7 +258,7 @@ describe('language switching', () => {
 
   it('switching to Vietnamese changes the landing copy', () => {
     renderLanding()
-    const triggers = screen.getAllByLabelText('语言')
+    const triggers = screen.getAllByRole('button', { name: /语言/ })
     fireEvent.click(triggers[0] as HTMLElement)
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Tiếng Việt/ }))
     expect(

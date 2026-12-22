@@ -65,7 +65,7 @@ describe('LanguageProvider', () => {
         <Probe />
       </LanguageProvider>,
     )
-    fireEvent.click(screen.getByLabelText('语言'))
+    fireEvent.click(screen.getByLabelText(/语言/))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /English/ }))
     expect(
       screen.getByText('Snap one receipt — your fridge and ledger are done.'),
@@ -79,7 +79,7 @@ describe('LanguageProvider', () => {
         <Probe />
       </LanguageProvider>,
     )
-    fireEvent.click(screen.getByLabelText('语言'))
+    fireEvent.click(screen.getByLabelText(/语言/))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Tiếng Việt/ }))
     expect(
       screen.getByText(
