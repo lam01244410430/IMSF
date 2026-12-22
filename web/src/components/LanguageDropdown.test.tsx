@@ -53,6 +53,8 @@ describe('LanguageSwitcher dropdown', () => {
   it('shows the current language short code and starts closed', () => {
     renderSwitcher()
     expect(trigger().textContent).toContain('中文')
+    // WCAG 2.5.3: the accessible name must contain the visible label.
+    expect(trigger().getAttribute('aria-label')).toContain('中文')
     expect(trigger().getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('menu')).toBeNull()
   })
@@ -61,8 +63,8 @@ describe('LanguageSwitcher dropdown', () => {
     renderSwitcher()
     const panel = openPanel()
     // The open menu is named (spec §5.2) with a label DISTINCT from
-    // the trigger's ('语言'), so getByLabelText('语言') still matches
-    // exactly one element.
+    // the trigger's name, which includes 语言 after the visible-language
+    // WCAG 2.5.3 fix.
     expect(panel.getAttribute('aria-label')).toBe('选择语言')
     expect(trigger().getAttribute('aria-expanded')).toBe('true')
     const options = screen.getAllByRole('menuitemradio')

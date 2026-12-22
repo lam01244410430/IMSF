@@ -115,7 +115,7 @@ describe('/knowledge', () => {
     expect(
       await screen.findByRole('heading', { name: '知识查询' }),
     ).toBeDefined()
-    fireEvent.click(screen.getByLabelText('语言'))
+    fireEvent.click(screen.getByLabelText(/语言/))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Tiếng Việt/ }))
     expect(
       await screen.findByRole('heading', { name: 'Tra cứu kiến thức' }),
