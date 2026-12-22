@@ -68,11 +68,17 @@ documentation; console-only values are explicitly marked as external.
 - **Vercel backend mirror:** https://imsf-api.vercel.app is not the working
   backend; do not route production traffic to it unless its database and
   environment are deliberately configured and verified. The root `vercel.json`
-  is only for this root-directory Python mirror: its install command filters
-  the worker-only `rapidocr-onnxruntime` line out of `requirements.txt` so the
-  serverless bundle stays within Vercel's size limit. `app/ocr_rapidocr.py`
-  lazy-imports that package, so the mirror still starts without it; Altare
-  installs the unfiltered `requirements.txt` and has the real OCR dependency.
+  is only for this root-directory Python mirror: it installs
+  `requirements-vercel.txt`, the locked dependency set without the worker-only
+  RapidOCR/onnxruntime/OpenCV chain, so the serverless bundle stays within
+  Vercel's size limit. `app/ocr_rapidocr.py` lazy-imports that package, so the
+  mirror still starts without it; Altare installs the full locked
+  `requirements.txt` and has the real OCR dependency. Both locks are exact
+  and hash-checked; regenerate them together with `uv pip compile
+  requirements.in --generate-hashes --only-binary :all: --emit-build-options
+  --python-version 3.12 -o requirements.txt` and the same command with
+  `requirements-vercel.in`/`requirements-vercel.txt` after editing either
+  `.in` file.
 
 ## Daily jobs — legacy Oregon cron, not migrated here
 
