@@ -20,6 +20,7 @@ interface SessionState {
   isLoggedIn: boolean
   setSession: (user: AuthUser, households: HouseholdSummary[]) => void
   setCurrentHousehold: (id: string) => void
+  addHousehold: (household: HouseholdSummary) => void
   clearSession: () => void
 }
 
@@ -42,6 +43,15 @@ export const useSessionStore = create<SessionState>()((set) => ({
   setCurrentHousehold: (id) => {
     setStoredHouseholdId(id)
     set({ currentHouseholdId: id })
+  },
+  addHousehold: (household) => {
+    setStoredHouseholdId(household.id)
+    set((state) => ({
+      households: state.households.some((item) => item.id === household.id)
+        ? state.households
+        : [...state.households, household],
+      currentHouseholdId: household.id,
+    }))
   },
   clearSession: () => set({ user: null, households: [], isLoggedIn: false, currentHouseholdId: null }),
 }))

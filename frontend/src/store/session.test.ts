@@ -39,4 +39,13 @@ describe('session store bootstrap', () => {
     expect(useSessionStore.getState().currentHouseholdId).toBe('h-1')
     expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('h-1')
   })
+
+  it('addHousehold thêm household mới và chọn làm current', async () => {
+    const { useSessionStore } = await import('./session')
+    useSessionStore.getState().setSession({ id: 'u-new' }, [])
+    useSessionStore.getState().addHousehold({ id: 'h-new', name: '我们家' })
+    expect(useSessionStore.getState().households).toEqual([{ id: 'h-new', name: '我们家' }])
+    expect(useSessionStore.getState().currentHouseholdId).toBe('h-new')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('h-new')
+  })
 })

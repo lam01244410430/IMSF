@@ -1,10 +1,12 @@
 /**
- * 我的 — household switcher + hiển thị chỉ đọc (§8.3): tên nhà, vai trò,
- * tiền tệ / múi giờ / ngôn ngữ mặc định, đăng xuất. Không có số thành viên
+ * 我的 — household switcher + hiển thị household (§8.3): tên nhà, vai trò,
+ * tiền tệ / múi giờ / ngôn ngữ mặc định, đăng xuất. Tài khoản chưa có
+ * household có thể tạo household đầu tiên tại đây. Không có số thành viên
  * (API GET /households không trả member count).
  */
 import { Text, View } from '@tarojs/components'
 import { useQuery } from '@tanstack/react-query'
+import CreateHouseholdCard from '../../components/CreateHouseholdCard/CreateHouseholdCard'
 import PageHeader from '../../components/PageHeader/PageHeader'
 import OfflineBanner from '../../components/OfflineBanner/OfflineBanner'
 import TabBarHost from '../../components/TabBarHost'
@@ -30,6 +32,9 @@ export default function Mine() {
   })
   const households = householdsQuery.data ?? []
   const current = households.find((h) => h.id === session.currentHouseholdId)
+  // The session already knows a household created during this onboarding even
+  // when the shared query cache still holds the pre-creation empty response.
+  const showCreateHousehold = householdsQuery.isSuccess && households.length === 0 && session.households.length === 0
 
   const handleLogout = () => {
     logout()
@@ -61,6 +66,14 @@ export default function Mine() {
             </Button>
           </View>
         ) : (
+          showCreateHousehold ? (
+            <>
+              <CreateHouseholdCard />
+              <Button variant='outline' onClick={handleLogout}>
+                退出登录
+              </Button>
+            </>
+          ) : (
           <>
             <View style={{ backgroundColor: tokens.color.surface, borderRadius: tokens.shape.base }}>
               <ListRow title='家庭账本' subtitle={current?.name ?? session.households[0]?.name ?? '—'} />
@@ -102,6 +115,7 @@ export default function Mine() {
               退出登录
             </Button>
           </>
+          )
         )}
       </View>
       <TabBarHost />
