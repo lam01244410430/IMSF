@@ -233,8 +233,18 @@ def _split_quantity(head: str, table_mode: str | None = None,
     trailing = TRAILING_COUNT_RE.match(head)
     if trailing:
         name = _clean(trailing.group("name"))
-        if name:
-            return name, float(trailing.group("qty")), "件"
+        quantity = float(trailing.group("qty"))
+        if name and (table_mode == "quantity_only" or quantity == 1):
+            return name, quantity, "件"
+        raise HeuristicReceiptParseError(
+            "ambiguous trailing numeric quantity")
+
+    # Compact OCR can concatenate a bare quantity onto the product name
+    # (`牛奶250ml3`). A final digit is therefore evidence of ambiguity, not a
+    # safe implicit quantity of one.
+    if re.search(r"\d$", head):
+        raise HeuristicReceiptParseError(
+            "ambiguous trailing numeric quantity")
 
     return head, 1, "件"
 
@@ -270,13 +280,16 @@ def _table_mode(lines: list[str]) -> str | None:
         compact = line.replace(" ", "")
         quantity_at = compact.find("数量")
         unit_price_at = compact.find("单价")
-        if (quantity_at >= 0 and unit_price_at >= 0
-                and any(word in compact for word in ("金额", "小计", "总价"))
-                and not re.search(r"\d", compact)
-                and len(compact) <= 30):
+        amount_column = any(
+            word in compact for word in ("金额", "小计", "总价"))
+        header_like = (amount_column and not re.search(r"\d", compact)
+                       and len(compact) <= 30)
+        if quantity_at >= 0 and unit_price_at >= 0 and header_like:
             if quantity_at < unit_price_at:
                 return "quantity_first"
             return "unit_price_first"
+        if quantity_at >= 0 and header_like:
+            return "quantity_only"
     return None
 
 

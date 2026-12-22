@@ -39,6 +39,7 @@ E_INVOICE_TEXT = """
 电子发票（合成测试数据）
 测试便利店
 开票日期：2026-11-22 10:05
+项目名称 数量 金额
 牛奶 250ml 3 12.00
 苹果 0.80kg 8.80
 合计金额 ￥20.80
@@ -155,6 +156,15 @@ def test_headerless_decimal_table_columns_are_not_guessed():
     # header the parser must not invent inventory quantity evidence.
     with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
         parse_receipt_text("测试店\n苹果 3.50 2 7.00\n合计 7.00")
+
+
+def test_headerless_trailing_numeric_quantities_are_not_guessed():
+    # Synthetic conservative case: the final 3 may be a quantity or part of
+    # the product name/model in either spaced or compact OCR text.
+    with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
+        parse_receipt_text("测试店\n牛奶 250ml 3 12.00\n合计 12.00")
+    with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
+        parse_receipt_text("测试店\n牛奶250ml3 12.00\n合计 12.00")
 
 
 def test_whole_number_table_columns_use_printed_header_order():
