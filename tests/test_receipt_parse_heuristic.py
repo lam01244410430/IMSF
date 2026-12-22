@@ -184,6 +184,6 @@ def test_split_decimal_ocr_fragments_rejoin_before_parsing():
     assert parsed["lines"][0]["price"] == 0.80
 
     parsed = parse_receipt_text(
-        "测试店\n青菜 1斤 0. 80\n合计 0. 80")
-    assert parsed["total_amount"] == 0.80
-    assert parsed["lines"][0]["price"] == 0.80
+        "测试店\n青菜 1斤 12. 80\n合计12. 80")
+    assert parsed["total_amount"] == 12.80
+    assert parsed["lines"][0]["price"] == 12.80
