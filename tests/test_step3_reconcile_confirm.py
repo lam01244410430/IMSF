@@ -646,6 +646,22 @@ def test_reprocess_enqueue_failure_restores_lines_and_state(
         ln["id"] for ln in before["lines"]]
 
 
+def test_reprocess_disabled_on_altare_preserves_lines(db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    before = get_detail(rid)
+    monkeypatch.setenv("ALTARE", "1")
+    monkeypatch.delenv("RECEIPT_WORKER_ENABLED", raising=False)
+
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 503, r.text
+    after = get_detail(rid)
+    assert after["status"] == before["status"]
+    assert [ln["id"] for ln in after["lines"]] == [
+        ln["id"] for ln in before["lines"]]
+
+
 def test_reprocess_missing_image_rolls_back_reset(db_engine, monkeypatch):
     rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
     assert status == "needs_review"

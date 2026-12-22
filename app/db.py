@@ -9,14 +9,16 @@ import os
 import redis
 import sqlalchemy as sa
 
+from app.database_url import normalize_database_url
+
 _engines: dict[str, sa.Engine] = {}
 _redis_clients: dict[str, redis.Redis] = {}
 
 
 def get_engine() -> sa.Engine:
-    url = os.environ.get(
+    url = normalize_database_url(os.environ.get(
         "DATABASE_URL", "postgresql+psycopg://imsf:imsf@127.0.0.1:55434/imsf"
-    )
+    ))
     if url not in _engines:
         _engines[url] = sa.create_engine(url, pool_pre_ping=True)
     return _engines[url]

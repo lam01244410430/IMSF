@@ -67,6 +67,23 @@ ALLOWED_EXT = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".png": "image/png", ".webp": "image/webp"}
 
 
+def _receipt_worker_enabled() -> bool:
+    configured = os.environ.get("RECEIPT_WORKER_ENABLED")
+    if configured is not None:
+        return configured.strip().lower() in ("1", "true", "yes", "on")
+    # Altare web processes are web-only until durable receipt storage and a
+    # worker process are deliberately configured. Legacy single-host
+    # deployments keep the historical enabled default.
+    return os.environ.get("ALTARE") != "1"
+
+
+def _require_receipt_worker() -> None:
+    if not _receipt_worker_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail="Receipt processing is not available on this deployment")
+
+
 def _storage_dir() -> Path:
     return Path(os.environ.get("RECEIPT_STORAGE_DIR", "/var/lib/imsf/receipts"))
 
@@ -147,6 +164,7 @@ async def upload_receipt(
     ident: Identity = Depends(require_auth),
 ):
     require_household_member(household_id, ident)
+    _require_receipt_worker()
     filename = (image.filename or "").lower()
     ext = Path(filename).suffix
     if ext not in ALLOWED_EXT:
@@ -322,6 +340,7 @@ def reprocess_receipt(receipt_id: uuid.UUID,
     lines wholesale. completed receipts are rejected: their inventory and
     ledger row are user-visible side effects, not retry state.
     """
+    _require_receipt_worker()
     engine = get_engine()
     with engine.begin() as conn:
         row = conn.execute(

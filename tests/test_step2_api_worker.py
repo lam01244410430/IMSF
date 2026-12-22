@@ -349,6 +349,23 @@ def test_image_403_other_household(db_engine):
                       headers=SERVICE_HEADERS).status_code == 404
 
 
+def test_upload_disabled_on_altare_until_worker_is_configured(
+        db_engine, monkeypatch):
+    monkeypatch.setenv("ALTARE", "1")
+    monkeypatch.delenv("RECEIPT_WORKER_ENABLED", raising=False)
+    hid = mk_household("Altare no worker")
+    r = upload_fixture(hid)
+    assert r.status_code == 503, r.text
+    assert r.json()["detail"] == (
+        "Receipt processing is not available on this deployment")
+    with db_engine.connect() as conn:
+        count = conn.execute(
+            text("SELECT count(*) FROM receipts WHERE household_id=:h"),
+            {"h": hid},
+        ).scalar_one()
+    assert count == 0
+
+
 def test_upload_validation(db_engine):
     hid = mk_household()
     # No token -> 401.

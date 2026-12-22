@@ -11,14 +11,18 @@ from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 
+from app.database_url import (alembic_config_database_url,
+                             normalize_database_url)
+
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-database_url = os.environ.get("DATABASE_URL", "")
+database_url = normalize_database_url(os.environ.get("DATABASE_URL", ""))
 if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+    config.set_main_option("sqlalchemy.url",
+                           alembic_config_database_url(database_url))
 
 target_metadata = None
 
