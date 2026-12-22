@@ -32,7 +32,7 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.auth import mint_access_token, mint_refresh_token
+from app.auth import jwt_secret, mint_access_token, mint_refresh_token
 from app.db import get_engine
 from app.passwords import hash_password, needs_rehash, verify_password
 
@@ -261,7 +261,7 @@ def refresh(body: RefreshIn):
 
     try:
         payload = jwt.decode(body.refresh_token,
-                             os.environ.get("JWT_SECRET", "change-me-in-production"),
+                             jwt_secret(),
                              algorithms=["HS256"])
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Refresh token expired")

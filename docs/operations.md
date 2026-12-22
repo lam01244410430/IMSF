@@ -33,7 +33,11 @@ documentation; console-only values are explicitly marked as external.
 - **Required settings are outside the repo:** database/resource connections
   and secrets such as `DATABASE_URL`, `REDIS_URL` (receipt queue/worker),
   `JWT_SECRET`, OCR keys and `RECEIPT_STORAGE_DIR` live in Altare variables.
-  Never print or commit their values. For receipt images, create/connect a
+  Never print or commit their values. `JWT_SECRET` is mandatory: generate it
+  with `openssl rand -hex 32`; the API now fails closed if it is missing or is
+  one of the old public placeholders or is shorter than 32 bytes, so a
+  secret copied from an old `.env.example` and any short secret must be
+  rotated before the next deploy. For receipt images, create/connect a
   U3 bucket with read-write access; Altare injects `S3_ENDPOINT`,
   `S3_REGION`, `S3_BUCKET` and the AWS key variables. New receipts then use
   durable object keys (`receipts/{household_id}/{receipt_id}.{ext}`). Legacy

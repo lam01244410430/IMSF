@@ -29,7 +29,7 @@ FIXTURES = REPO_ROOT / "tests" / "fixtures"
 
 # --- env for the app under test (must be set before importing app) -------
 os.environ.setdefault("IMSF_SERVICE_TOKEN", "test-service-token")
-os.environ.setdefault("JWT_SECRET", "test-jwt-secret")
+os.environ.setdefault("JWT_SECRET", "test-jwt-secret-0123456789abcdef")
 
 BASE_URL = os.environ.get(
     "DATABASE_URL",

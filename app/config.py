@@ -16,7 +16,6 @@ class Settings:
         "DATABASE_URL", "postgresql+psycopg://imsf:imsf@127.0.0.1:55434/imsf"
     ))
     redis_url: str = os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
-    jwt_secret: str = os.environ.get("JWT_SECRET", "change-me-in-production")
     gpu_host: str = os.environ.get("GPU_HOST", "")
     # Ollama is reached through the SSH tunnel on localhost:11434
     # (see ollama-tunnel.service); never point this at the GPU IP directly.

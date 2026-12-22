@@ -39,8 +39,26 @@ SERVICE_OPENID = "imsf-service"
 SERVICE_USER_NAME = "IMSF service (eval/demo)"
 
 
-def _jwt_secret() -> str:
-    return os.environ.get("JWT_SECRET", "change-me-in-production")
+INSECURE_JWT_SECRETS = {
+    "change-me-in-production",
+    "change-me-to-a-random-secret",
+}
+
+
+def jwt_secret() -> str:
+    """JWT signing secret, fail closed when missing, weak, or a placeholder.
+
+    A default signing key is worse than no key: anyone who has read this
+    repository could mint valid user/admin tokens with it. Deployment must
+    provide a random secret explicitly.
+    """
+    secret = os.environ.get("JWT_SECRET", "")
+    if (not secret or secret in INSECURE_JWT_SECRETS
+            or len(secret.encode("utf-8")) < 32):
+        raise RuntimeError(
+            "JWT_SECRET must be a random secret of at least 32 bytes"
+        )
+    return secret
 
 
 def _service_token() -> str:
@@ -52,7 +70,7 @@ def mint_access_token(user_id: uuid.UUID, auth_version: int = 1) -> str:
     return jwt.encode(
         {"sub": str(user_id), "typ": "access", "ver": auth_version,
          "exp": now + timedelta(minutes=15), "iat": now},
-        _jwt_secret(), algorithm="HS256",
+        jwt_secret(), algorithm="HS256",
     )
 
 
@@ -61,7 +79,7 @@ def mint_refresh_token(user_id: uuid.UUID, auth_version: int = 1) -> str:
     return jwt.encode(
         {"sub": str(user_id), "typ": "refresh", "ver": auth_version,
          "exp": now + timedelta(days=7), "iat": now},
-        _jwt_secret(), algorithm="HS256",
+        jwt_secret(), algorithm="HS256",
     )
 
 
@@ -153,7 +171,7 @@ def require_auth(
     if service and secrets.compare_digest(token, service):
         return Identity(get_or_create_service_user(), via_service_token=True)
     try:
-        payload = jwt.decode(token, _jwt_secret(), algorithms=["HS256"])
+        payload = jwt.decode(token, jwt_secret(), algorithms=["HS256"])
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
@@ -187,7 +205,7 @@ def optional_auth(
         return Identity(get_or_create_service_user(),
                         via_service_token=True)
     try:
-        payload = jwt.decode(token, _jwt_secret(), algorithms=["HS256"])
+        payload = jwt.decode(token, jwt_secret(), algorithms=["HS256"])
     except jwt.InvalidTokenError:
         return None
     if payload.get("typ") != "access":
