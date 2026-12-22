@@ -77,6 +77,8 @@ ALLOWED_EXT = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 
 def _receipt_worker_enabled() -> bool:
     configured = os.environ.get("RECEIPT_WORKER_ENABLED")
+    if configured is not None and not configured.strip():
+        configured = None
     explicitly_enabled = configured is not None and \
         configured.strip().lower() in ("1", "true", "yes", "on")
     if configured is not None and not explicitly_enabled:

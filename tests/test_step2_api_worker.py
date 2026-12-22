@@ -349,6 +349,14 @@ def test_image_403_other_household(db_engine):
                       headers=SERVICE_HEADERS).status_code == 404
 
 
+def test_empty_receipt_worker_enabled_is_unset_locally(monkeypatch):
+    from app.api.receipts import _receipt_worker_enabled
+
+    monkeypatch.delenv("ALTARE", raising=False)
+    monkeypatch.setenv("RECEIPT_WORKER_ENABLED", "")
+    assert _receipt_worker_enabled() is True
+
+
 def test_upload_disabled_on_altare_until_worker_is_configured(
         db_engine, monkeypatch):
     monkeypatch.setenv("ALTARE", "1")
