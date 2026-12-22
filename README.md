@@ -12,7 +12,7 @@ same reform. This repo has its own port, database, and deployment.
   API calls go through the Vercel proxy `/api/*` → Altare.
 - **Working backend:** FastAPI on Altare at
   https://imsf.go.altare.global — `GET /health`, API under `/api/v2`.
-  The repo root `Procfile` defines the Altare web/worker commands; see
+  The repo root `Procfile` defines the Altare web command; see
   `docs/operations.md` for the deploy settings that remain in the Altare
   console. The old Oregon EC2 backend is stopped and is not the production
   target.

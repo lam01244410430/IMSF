@@ -15,8 +15,10 @@ documentation; console-only values are explicitly marked as external.
   `python -m alembic upgrade head` and then execs uvicorn on `0.0.0.0` and
   `$PORT`. New migrations therefore run before the new web process accepts
   traffic; keep migrations backward-compatible with the previously running
-  version during rollout. The optional `worker` Procfile entry is ready to
-  add as an Altare process when a Redis-compatible resource is connected.
+  version during rollout. The receipt worker is intentionally not in the
+  Procfile yet: receipt images currently use local filesystem paths, so a
+  separate worker would not reliably share them and redeploys would not be
+  durable. Choose/configure durable object storage before enabling it.
 - **Detected build:** Altare should use the repository root, Python runtime,
   `requirements.txt` install, no separate build command, and health path
   `/health`. Use Python 3.12 unless the runtime is deliberately upgraded.
