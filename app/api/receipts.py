@@ -16,9 +16,12 @@
 - GET /api/v2/receipts/{id}: detail + lines + inventory_created.
 - GET /api/v2/receipts/{id}/image: same-household only (else 403).
 - POST /api/v2/receipts/{id}/reprocess: failed/needs_review only (else
-  409). Deletes the old OCR line set, resets the receipt to pending and
-  enqueues the same image for a fresh worker pass; completed receipts are
-  never reprocessed because inventory + ledger already exist.
+  409). Does not clear the existing OCR text or line set when resetting the
+  receipt to pending; the line set stays as the last known-good review data
+  until the worker atomically replaces it after OCR and structuring succeed,
+  while a fresh OCR sample replaces the text as soon as OCR succeeds.
+  Completed receipts are never
+  reprocessed because inventory + ledger already exist.
 - POST /api/v2/receipts/{id}/confirm (§5.1, §5.4): only when status =
   needs_review, else 409. Body {lines: [{line_id, quantity, unit,
   price, is_stock_item, raw_name?, canonical_name?}]}. The submitted
@@ -498,10 +501,14 @@ def reprocess_receipt(receipt_id: uuid.UUID,
                       ident: Identity = Depends(require_auth)):
     """Queue the same image for a fresh OCR/Qwen pass.
 
-    Only failed and needs_review receipts are eligible. The old line set is
-    deleted before requeueing because the worker inserts the newly parsed
-    lines wholesale. completed receipts are rejected: their inventory and
-    ledger row are user-visible side effects, not retry state.
+    Only failed and needs_review receipts are eligible. The existing line
+    set remains in place as the last known-good review data until the worker
+    successfully parses the fresh pass; it is then replaced atomically inside
+    the worker's write transaction. OCR text is not cleared at enqueue time:
+    an OCR failure leaves the prior sample intact, while a successful fresh
+    OCR pass replaces it before structuring. Completed receipts are rejected:
+    their inventory and ledger row are user-visible side effects, not retry
+    state.
     """
     _require_receipt_worker()
     engine = get_engine()
@@ -562,22 +569,9 @@ def reprocess_receipt(receipt_id: uuid.UUID,
                     detail="Receipt image file is missing; upload the receipt"
                            " again")
             image_ref = {"image_path": str(candidates[0])}
-        line_rows = [
-            dict(r._mapping)
-            for r in conn.execute(
-                text("SELECT id, line_no, raw_name, quantity, unit, price,"
-                     " currency, canonical_ingredient_id, is_stock_item"
-                     " FROM receipt_lines WHERE receipt_id=:rid"),
-                {"rid": receipt_id},
-            ).all()
-        ]
-        conn.execute(
-            text("DELETE FROM receipt_lines WHERE receipt_id=:rid"),
-            {"rid": receipt_id},
-        )
         conn.execute(
             text("UPDATE receipts SET status='pending',"
-                 " ocr_raw_text=NULL, error_message=NULL,"
+                 " error_message=NULL,"
                  " processed_at=NULL, processing_started_at=now(),"
                  " updated_at=now() WHERE id=:rid"),
             {"rid": receipt_id},
@@ -592,12 +586,11 @@ def reprocess_receipt(receipt_id: uuid.UUID,
         }
         get_redis().rpush(QUEUE_KEY, json.dumps(job))
     except Exception as exc:
-        # Redis is outside the DB transaction, so compensate explicitly:
-        # restore the review state and exact line ids before returning an
-        # error. Otherwise a rejected enqueue would strand the receipt in
-        # pending with no job and no retry path.
+        # Redis is outside the DB transaction, so compensate explicitly by
+        # restoring the review state before returning an error. The line set
+        # itself was never deleted, so there is nothing further to rebuild.
         with engine.begin() as conn:
-            restored = conn.execute(
+            conn.execute(
                 text("UPDATE receipts SET status=:status,"
                      " ocr_raw_text=:ocr, error_message=:error,"
                      " processed_at=:processed,"
@@ -605,19 +598,7 @@ def reprocess_receipt(receipt_id: uuid.UUID,
                      " WHERE id=:rid AND status='pending'"),
                 {"status": row[1], "ocr": row[2], "error": row[3],
                  "processed": row[4], "started": row[5], "rid": receipt_id},
-            ).rowcount
-            if restored:
-                for line in line_rows:
-                    conn.execute(
-                        text("INSERT INTO receipt_lines (id, receipt_id,"
-                             " line_no, raw_name, quantity, unit, price,"
-                             " currency, canonical_ingredient_id,"
-                             " is_stock_item)"
-                             " VALUES (:id, :rid, :line_no, :raw_name,"
-                             " :quantity, :unit, :price, :currency,"
-                             " :canonical_ingredient_id, :is_stock_item)"),
-                        {**line, "rid": receipt_id},
-                    )
+            )
         raise HTTPException(
             status_code=503,
             detail="Could not queue receipt reprocessing") from exc

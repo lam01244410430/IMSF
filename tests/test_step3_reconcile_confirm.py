@@ -576,7 +576,9 @@ def test_reprocess_needs_review_requeues_without_duplicate_lines(
     assert r.json() == {"id": rid, "status": "pending"}
     reset = get_detail(rid)
     assert reset["status"] == "pending"
-    assert reset["lines"] == []
+    assert [ln["id"] for ln in reset["lines"]] == [
+        ln["id"] for ln in before["lines"]]
+    assert reset["ocr_raw_text"] == before["ocr_raw_text"]
     assert reset["error_message"] is None
     assert reset["processed_at"] is None
     assert reset["inventory_created"] == 0
@@ -715,7 +717,64 @@ def test_reprocess_requeues_object_storage_key(db_engine, monkeypatch):
     assert "image_path" not in job
     reset = get_detail(rid)
     assert reset["status"] == "pending"
-    assert reset["lines"] == []
+    assert [ln["id"] for ln in reset["lines"]] == [
+        ln["id"] for ln in before["lines"]]
+
+
+def test_reprocess_empty_structuring_result_preserves_previous_review_data(
+        db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    before = get_detail(rid)
+
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 202, r.text
+    job = pop_job()
+
+    import worker.main as worker_main
+
+    def empty_parse(*_args, **_kwargs):
+        return {"store_name": "测试店", "total_amount": 86.50,
+                "currency": "CNY", "lines": []}
+
+    monkeypatch.setattr(worker_main, "parse_receipt_text", empty_parse)
+    assert worker_main.process_job(job) == "needs_review"
+
+    after = get_detail(rid)
+    assert after["status"] == "needs_review"
+    assert after["ocr_raw_text"] == before["ocr_raw_text"]
+    assert [ln["id"] for ln in after["lines"]] == [
+        ln["id"] for ln in before["lines"]]
+    assert after["inventory_created"] == 0
+
+
+def test_reprocess_ocr_failure_preserves_previous_review_data(
+        db_engine, monkeypatch):
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    before = get_detail(rid)
+
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 202, r.text
+    job = pop_job()
+    job["attempts"] = 2
+
+    import worker.main as worker_main
+
+    def failing_ocr(_image_bytes):
+        raise RuntimeError("synthetic OCR outage")
+
+    monkeypatch.setattr(worker_main, "run_ocr", failing_ocr)
+    assert worker_main.process_job(job) == "failed"
+
+    after = get_detail(rid)
+    assert after["status"] == "failed"
+    assert after["ocr_raw_text"] == before["ocr_raw_text"]
+    assert [ln["id"] for ln in after["lines"]] == [
+        ln["id"] for ln in before["lines"]]
+    assert after["inventory_created"] == 0
 
 
 def test_reprocess_missing_object_preserves_lines(db_engine, monkeypatch):

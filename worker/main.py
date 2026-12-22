@@ -38,9 +38,11 @@ single worker cannot pop the retry until the sleep ends). OCR/object-store
 failures keep that bounded retry policy. Structuring failures are different:
 once OCR text has been persisted, a Qwen/heuristic parse failure moves the
 receipt to terminal ``needs_review`` without inventory or a ledger transaction,
-so the raw sample is preserved instead of being retried uselessly. Config
-errors and unreadable image files fail immediately without requeue. On failed,
-processed_at is also set (same "end of processing" rule).
+so the raw sample is preserved instead of being retried uselessly. On a
+reprocess the old line set is replaced only inside the successful parse-write
+transaction, so OCR/structuring failures keep the last reviewable evidence.
+Config errors and unreadable image files fail immediately without requeue.
+On failed, processed_at is also set (same "end of processing" rule).
 """
 
 import json
@@ -269,8 +271,10 @@ def process_job(job: dict) -> str:
 
     def mark_needs_review(message: str) -> str:
         # Structuring failed after OCR succeeded. Keep the OCR sample and end
-        # the job as needs_review without creating lines, inventory, or the
-        # ledger transaction; reprocess remains the explicit user retry path.
+        # the job as needs_review without creating new lines, inventory, or
+        # the ledger transaction. On a reprocess, the previous line set stays
+        # intact as the last reviewable evidence; reprocess remains the
+        # explicit user retry path.
         with engine.begin() as conn:
             conn.execute(
                 text("UPDATE receipts SET status='needs_review',"
@@ -389,6 +393,9 @@ def process_job(job: dict) -> str:
         # step runs BEFORE any Qwen-suggestion use, so a seeded alias
         # never costs an LLM call for that line (Gate F, §9).
         lines = parsed.get("lines") or []
+        if not lines:
+            raise ReceiptStructuringError(
+                "structuring returned no receipt item lines")
         total = parsed.get("total_amount")  # may be None -> §6.4 needs_review
         currency = parsed.get("currency") or "CNY"
         if currency not in SUPPORTED_CURRENCIES:
@@ -419,6 +426,14 @@ def process_job(job: dict) -> str:
                  "total": _dec(total) if total is not None else Decimal("0"),
                  "total_present": total is not None,
                  "cur": currency, "ocr": ocr_text, "rid": receipt_id},
+            )
+            # A reprocess keeps the previous line set until OCR+structuring
+            # succeed. Replace it only here, inside the same transaction that
+            # writes the fresh parse, so OCR/structuring failures cannot erase
+            # the last reviewable evidence.
+            conn.execute(
+                text("DELETE FROM receipt_lines WHERE receipt_id=:rid"),
+                {"rid": receipt_id},
             )
             resolved = []  # (line dict, canon entry|None, line_id)
             for i, ln in enumerate(lines, start=1):
