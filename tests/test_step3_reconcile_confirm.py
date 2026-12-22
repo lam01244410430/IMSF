@@ -259,6 +259,7 @@ def test_worker_null_total_needs_review(db_engine, monkeypatch):
     assert d["status"] == "needs_review"
     assert d["error_message"] == "không đọc được tổng tiền"
     assert d["total_amount"] == 0.00  # upload-time placeholder kept
+    assert d["total_amount_present"] is False
     assert len(d["lines"]) == 4  # lines ARE persisted for correction
     assert d["inventory_created"] == 0
     assert d["processed_at"] is not None  # end of processing, not success
@@ -279,6 +280,7 @@ def test_confirm_explicit_zero_total_is_not_replaced_by_line_sum(
     assert worker_main.process_job(job) == "needs_review"
     detail = get_detail(rid)
     assert detail["total_amount"] == 0.0
+    assert detail["total_amount_present"] is True
     assert len(detail["lines"]) == 4
 
     body = _confirm_body_from_detail(detail)
@@ -303,6 +305,7 @@ def test_worker_mismatch_needs_review(db_engine, monkeypatch):
     assert d["status"] == "needs_review"
     assert "5.00%" in d["error_message"]
     assert d["total_amount"] == 100.00
+    assert d["total_amount_present"] is True
     lines_sum = sum(ln["price"] for ln in d["lines"])
     assert lines_sum == 95.00
     assert len(d["lines"]) == 5

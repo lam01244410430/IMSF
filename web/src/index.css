@@ -1090,6 +1090,23 @@ select:focus-visible {
   line-height: 1;
 }
 
+.upload-preview-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.upload-error-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  color: var(--im-error-text);
+  font-size: 14px;
+}
+
 .upload-scan-notice {
   font-size: 14px;
   font-weight: 600;

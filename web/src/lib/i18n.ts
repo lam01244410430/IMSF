@@ -177,6 +177,7 @@ const zh = {
   'err.server': '服务暂时不可用，请稍后再试',
   'header.logout': '退出',
   'receipt.recognitionUnavailable': '小票自动识别暂不可用。',
+  'receipt.recognitionProcessing': '小票仍处于待识别状态；状态更新后页面会自动刷新。',
 
   'blog.title': '菜谱',
   'blog.subtitle': '大家用快过期的食材做了什么菜',
@@ -628,6 +629,7 @@ const vi: Dict = {
   'err.server': 'Dịch vụ tạm thời không khả dụng, vui lòng thử lại sau',
   'header.logout': 'Đăng xuất',
   'receipt.recognitionUnavailable': 'Tính năng tự động nhận diện hóa đơn tạm thời không khả dụng.',
+  'receipt.recognitionProcessing': 'Hóa đơn vẫn đang chờ nhận diện; trang sẽ tự cập nhật khi trạng thái thay đổi.',
 
   'blog.title': 'Công thức',
   'blog.subtitle': 'Xem mọi người nấu món gì từ nguyên liệu sắp hết hạn',
@@ -1072,6 +1074,7 @@ const en: Dict = {
   'err.server': 'Service temporarily unavailable — please try again later',
   'header.logout': 'Sign out',
   'receipt.recognitionUnavailable': 'Automatic receipt recognition is temporarily unavailable.',
+  'receipt.recognitionProcessing': 'This receipt is still awaiting recognition; the page will update when its status changes.',
 
   'blog.title': 'Recipes',
   'blog.subtitle': 'See what others cooked from food about to expire',

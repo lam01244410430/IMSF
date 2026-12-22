@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FridgePage } from './Fridge'
@@ -98,16 +98,36 @@ describe('FridgePage expiry chips', () => {
   })
 })
 
-describe('UploadPage scan-deferred state', () => {
+describe('UploadPage receipt upload', () => {
+  let fetchMock: ReturnType<typeof vi.fn>
+
+  function postCalls() {
+    return fetchMock.mock.calls.filter((call) => {
+      const init = call[1] as RequestInit | undefined
+      return call[0] === '/api/v2/receipts' && init?.method === 'POST'
+    })
+  }
+
   beforeEach(() => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((url: string) => {
-        if (url.startsWith('/api/v2/households')) return Promise.resolve(jsonResponse([HOUSEHOLD]))
-        if (url.startsWith('/api/v2/receipts')) return Promise.resolve(jsonResponse([]))
-        return Promise.resolve(jsonResponse(null, 404))
-      }),
-    )
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => 'blob:receipt-preview'),
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    })
+    fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/v2/households')) return Promise.resolve(jsonResponse([HOUSEHOLD]))
+      if (url === '/api/v2/receipts' && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse({ id: 'r-uploaded', status: 'pending' }, 202))
+      }
+      if (url.startsWith('/api/v2/receipts')) return Promise.resolve(jsonResponse([]))
+      return Promise.resolve(jsonResponse(null, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
     window.localStorage.clear()
   })
 
@@ -117,25 +137,86 @@ describe('UploadPage scan-deferred state', () => {
     vi.restoreAllMocks()
   })
 
-  it.each([
-    ['zh-CN', '小票自动识别暂不可用。'],
-    ['vi', 'Tính năng tự động nhận diện hóa đơn tạm thời không khả dụng.'],
-    ['en', 'Automatic receipt recognition is temporarily unavailable.'],
-  ])('shows the localized notice in %s and disables the capture actions', async (lang, message) => {
-    window.localStorage.setItem('imsf.lang', lang)
-    render(
+  function renderUpload() {
+    return render(
       <LanguageProvider>
         <MemoryRouter>
           <UploadPage />
         </MemoryRouter>
       </LanguageProvider>,
     )
-    expect(await screen.findByText(message)).toBeDefined()
-    expect(screen.queryByText(/GPU/)).toBeNull()
-    expect(screen.getByRole('button', { name: '拍照' })).toHaveProperty('disabled', true)
-    expect(screen.getByRole('button', { name: '从相册选择' })).toHaveProperty('disabled', true)
-    // No fake progress is shown.
-    expect(screen.queryByText(/识别中/)).toBeNull()
-    expect(screen.queryByText(/正在识别/)).toBeNull()
+  }
+
+  async function waitUntilReady() {
+    const button = screen.getByRole('button', { name: '拍照' }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+  }
+
+  function albumInput(container: HTMLElement): HTMLInputElement {
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="从相册选择小票照片"]')
+    expect(input).not.toBeNull()
+    return input as HTMLInputElement
+  }
+
+  it('enables capture and uploads a valid image with household id and idempotency key', async () => {
+    const { container } = renderUpload()
+    await waitUntilReady()
+    expect(screen.queryByText(/自动识别暂不可用|temporarily unavailable/)).toBeNull()
+
+    fireEvent.change(albumInput(container), {
+      target: { files: [new File(['receipt'], 'receipt.jpg', { type: 'image/jpeg' })] },
+    })
+
+    await waitFor(() => expect(postCalls()).toHaveLength(1))
+    const [, init] = postCalls()[0] as [string, RequestInit]
+    const body = init.body as FormData
+    expect(body.get('household_id')).toBe(HOUSEHOLD.id)
+    expect((body.get('image') as File).name).toBe('receipt.jpg')
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toMatch(
+      /^[0-9a-f-]{36}$/i,
+    )
+    expect(screen.getByAltText('已选择的小票照片')).toHaveProperty('src', 'blob:receipt-preview')
+  })
+
+  it('rejects an unsupported image type before any upload request', async () => {
+    const { container } = renderUpload()
+    await waitUntilReady()
+
+    fireEvent.change(albumInput(container), {
+      target: { files: [new File(['gif'], 'receipt.gif', { type: 'image/gif' })] },
+    })
+
+    expect(await screen.findByText('仅支持 JPG、PNG、WebP 图片')).toBeDefined()
+    expect(postCalls()).toHaveLength(0)
+  })
+
+  it('reuses the same idempotency key when retrying the same failed upload', async () => {
+    let uploads = 0
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/v2/households')) return Promise.resolve(jsonResponse([HOUSEHOLD]))
+      if (url === '/api/v2/receipts' && init?.method === 'POST') {
+        uploads += 1
+        if (uploads === 1) {
+          return Promise.resolve(jsonResponse({ detail: '票据识别服务尚未在此部署环境启用' }, 503))
+        }
+        return Promise.resolve(jsonResponse({ id: 'r-uploaded', status: 'pending' }, 202))
+      }
+      if (url.startsWith('/api/v2/receipts')) return Promise.resolve(jsonResponse([]))
+      return Promise.resolve(jsonResponse(null, 404))
+    })
+    const { container } = renderUpload()
+    await waitUntilReady()
+
+    fireEvent.change(albumInput(container), {
+      target: { files: [new File(['receipt'], 'receipt.png', { type: 'image/png' })] },
+    })
+    expect(await screen.findByText('票据识别服务尚未在此部署环境启用')).toBeDefined()
+    await waitFor(() => expect(postCalls()).toHaveLength(1))
+
+    fireEvent.click(screen.getByRole('button', { name: '重新上传' }))
+    await waitFor(() => expect(postCalls()).toHaveLength(2))
+    const firstKey = ((postCalls()[0][1] as RequestInit).headers as Record<string, string>)['Idempotency-Key']
+    const retryKey = ((postCalls()[1][1] as RequestInit).headers as Record<string, string>)['Idempotency-Key']
+    expect(retryKey).toBe(firstKey)
   })
 })
