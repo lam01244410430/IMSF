@@ -47,7 +47,7 @@ import json
 import logging
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -137,7 +137,8 @@ _RECEIPT_COLS = ("id, household_id, uploaded_by_user_id, image_url,"
                  " store_name, purchased_at, total_amount, currency,"
                  " status, ocr_raw_text, error_message, processed_at,"
                  " created_at, updated_at, processing_started_at")
-_RECEIPT_IDEMPOTENCY_COLS = _RECEIPT_COLS + ", image_object_key"
+_RECEIPT_IDEMPOTENCY_COLS = (_RECEIPT_COLS + ", image_object_key,"
+                             " recovery_enqueued_at")
 
 
 def _receipt_image_reference(household_id, receipt_id, object_key):
@@ -150,15 +151,34 @@ def _receipt_image_reference(household_id, receipt_id, object_key):
     return {"image_path": str(candidates[0])}
 
 
+def _recovery_stale_seconds() -> int:
+    try:
+        value = int(os.environ.get("RECEIPT_RECOVERY_STALE_SECONDS", "900"))
+    except ValueError:
+        return 900
+    return value if value > 0 else 900
+
+
+def _recovery_copy_due(recovery_enqueued_at) -> bool:
+    if recovery_enqueued_at is None:
+        return True
+    if recovery_enqueued_at.tzinfo is None:
+        recovery_enqueued_at = recovery_enqueued_at.replace(tzinfo=timezone.utc)
+    cutoff = datetime.now(timezone.utc) - timedelta(
+        seconds=_recovery_stale_seconds())
+    return recovery_enqueued_at < cutoff
+
+
 def _existing_receipt_response(row, redis_client) -> dict:
     """Return an idempotent retry, recovering a receipt whose job was lost.
 
     A retry cannot distinguish a lost initial ``rpush`` from a job that is
     merely waiting. Recovery copies are safe to duplicate because the worker
     claims them only while the receipt is still pending; they skip once the
-    original starts or reaches a terminal state.
+    original starts or reaches a terminal state. The durable recovery marker
+    rate-limits those copies so repeated client retries cannot fill the queue.
     """
-    if row[8] == "pending":
+    if row[8] == "pending" and _recovery_copy_due(row[16]):
         image_ref = _receipt_image_reference(row[1], row[0], row[15])
         if image_ref is None:
             log.warning("receipt=%s idempotent retry cannot find image",
@@ -175,6 +195,17 @@ def _existing_receipt_response(row, redis_client) -> dict:
             except Exception as exc:  # noqa: BLE001 — best-effort recovery
                 log.warning("receipt=%s idempotent retry requeue failed: %s",
                             row[0], exc)
+            else:
+                try:
+                    with get_engine().begin() as conn:
+                        conn.execute(
+                            text("UPDATE receipts SET recovery_enqueued_at=now()"
+                                 " WHERE id=:rid AND status='pending'"),
+                            {"rid": row[0]},
+                        )
+                except Exception as exc:  # noqa: BLE001 — duplicate is safe
+                    log.warning("receipt=%s retry recovery marker failed: %s",
+                                row[0], exc)
     return {"id": str(row[0]), "status": row[8]}
 
 
