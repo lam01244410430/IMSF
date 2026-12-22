@@ -94,7 +94,12 @@ def _number(value: str) -> float:
 
 
 def _clean(line: str) -> str:
-    return re.sub(r"\s+", " ", line.replace("　", " ")).strip()
+    cleaned = re.sub(r"\s+", " ", line.replace("　", " ")).strip()
+    # OCR sometimes separates a two-decimal currency amount across adjacent
+    # boxes (`0 .80` or `0. 80`). Join only that narrow currency shape; do not
+    # merge ordinary whitespace-separated quantity/price columns.
+    cleaned = re.sub(r"(?<=\d)\s+(?=\.\d{1,2}(?!\d))", "", cleaned)
+    return re.sub(r"\b(\d\.)\s+(\d{1,2})(?!\d)", r"\1\2", cleaned)
 
 
 def _first_amount(text: str) -> float | None:

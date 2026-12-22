@@ -173,3 +173,17 @@ def test_tax_inclusive_invoice_total_wins_over_untaxed_subtotal():
     parsed = parse_receipt_text(
         "测试店\n办公用品 10.00\n合计金额 10.00\n价税合计(小写) 11.30")
     assert parsed["total_amount"] == 11.30
+
+
+def test_split_decimal_ocr_fragments_rejoin_before_parsing():
+    # Synthetic OCR fragmentation regression: `0 .80` must not become a
+    # machine-read zero total; it is 0.80.
+    parsed = parse_receipt_text(
+        "测试店\n青菜 1斤 0 .80\n合计 0 .80")
+    assert parsed["total_amount"] == 0.80
+    assert parsed["lines"][0]["price"] == 0.80
+
+    parsed = parse_receipt_text(
+        "测试店\n青菜 1斤 0. 80\n合计 0. 80")
+    assert parsed["total_amount"] == 0.80
+    assert parsed["lines"][0]["price"] == 0.80
