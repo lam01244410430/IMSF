@@ -43,9 +43,24 @@ documentation; console-only values are explicitly marked as external.
   Altare command job to copy legacy local images without deleting the local
   copies. Set `RECEIPT_WORKER_ENABLED=1` only after the bucket, Valkey and
   worker process are all present.
+- **Self-hosted receipt OCR/structuring on Altare:** after the release that
+  includes `app/ocr_rapidocr.py` and `app/receipt_parse_heuristic.py` is
+  deployed, set `OCR_PROVIDER=rapidocr` and
+  `STRUCTURING_PROVIDER=heuristic`, then set `RECEIPT_WORKER_ENABLED=1`.
+  Do not enable the worker flag before that deployment: older worker builds
+  do not know those providers. `rapidocr` runs locally on CPU through
+  `rapidocr-onnxruntime`; the heuristic parser is deterministic and stores
+  OCR raw text even when a receipt ends in `needs_review`. `baidu`/`qwen-vl`
+  OCR and `qwen` structuring remain valid choices for other environments
+  with their respective credentials/Ollama service.
 - **Vercel backend mirror:** https://imsf-api.vercel.app is not the working
   backend; do not route production traffic to it unless its database and
-  environment are deliberately configured and verified.
+  environment are deliberately configured and verified. The root `vercel.json`
+  is only for this root-directory Python mirror: its install command filters
+  the worker-only `rapidocr-onnxruntime` line out of `requirements.txt` so the
+  serverless bundle stays within Vercel's size limit. `app/ocr_rapidocr.py`
+  lazy-imports that package, so the mirror still starts without it; Altare
+  installs the unfiltered `requirements.txt` and has the real OCR dependency.
 
 ## Daily jobs — legacy Oregon cron, not migrated here
 

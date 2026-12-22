@@ -264,6 +264,38 @@ def test_worker_null_total_needs_review(db_engine, monkeypatch):
     assert d["processed_at"] is not None  # end of processing, not success
 
 
+def test_confirm_explicit_zero_total_is_not_replaced_by_line_sum(
+        db_engine, monkeypatch):
+    import worker.main as worker_main
+
+    monkeypatch.setenv("OCR_PROVIDER", "mock")
+    parsed = load_fixture("step3_a_yonghui")
+    parsed["total_amount"] = 0
+    monkeypatch.setattr(worker_main, "parse_receipt_text",
+                        lambda *a, **k: json.loads(json.dumps(parsed)))
+    hid = mk_household()
+    rid = upload_image(hid, "step3_a_yonghui.png")
+    job = pop_job()
+    assert worker_main.process_job(job) == "needs_review"
+    detail = get_detail(rid)
+    assert detail["total_amount"] == 0.0
+    assert len(detail["lines"]) == 4
+
+    body = _confirm_body_from_detail(detail)
+    r = client.post(f"/api/v2/receipts/{rid}/confirm", json=body,
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    confirmed = r.json()
+    assert confirmed["status"] == "needs_review"
+    assert confirmed["total_amount"] == 0.0
+    with db_engine.connect() as conn:
+        transaction_count = conn.execute(
+            text("SELECT count(*) FROM transactions WHERE receipt_id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one()
+    assert transaction_count == 0
+
+
 def test_worker_mismatch_needs_review(db_engine, monkeypatch):
     rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
     assert status == "needs_review"

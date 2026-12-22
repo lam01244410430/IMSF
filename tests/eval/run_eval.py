@@ -367,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
         description="IMSF Phase 1 eval runner (design §8).")
     parser.add_argument("--fixtures", default="tests/fixtures")
     parser.add_argument("--provider", default="mock",
-                        choices=["mock", "baidu", "qwen-vl"])
+                        choices=["mock", "baidu", "rapidocr", "qwen-vl"])
     parser.add_argument("--qwen", default=None, choices=["mock", "real"],
                         help="Qwen parse mode (default: mock when "
                         "--provider mock, else real)")

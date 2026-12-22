@@ -24,6 +24,7 @@ class Settings:
         "OLLAMA_BASE_URL", "http://127.0.0.1:11434"
     )
     ocr_provider: str = os.environ.get("OCR_PROVIDER", "baidu")
+    structuring_provider: str = os.environ.get("STRUCTURING_PROVIDER", "qwen")
     baidu_api_key: str = os.environ.get("BAIDU_API_KEY", "")
     baidu_secret_key: str = os.environ.get("BAIDU_SECRET_KEY", "")
     wechat_appid: str = os.environ.get("WECHAT_APPID", "")

@@ -80,7 +80,7 @@ set -a; . /home/ubuntu/imsf.env; set +a
   --fixtures tests/fixtures --provider mock --out tests/eval/last-run
 ```
 
-Flags: `--provider mock|baidu|qwen-vl` (sets OCR_PROVIDER for the
+Flags: `--provider mock|baidu|rapidocr|qwen-vl` (sets OCR_PROVIDER for the
 in-process worker), `--qwen mock|real` (default: mock when the
 provider is mock, else real), `--worker in-process|external`
 (default in-process — the runner drains the Redis job itself and

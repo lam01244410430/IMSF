@@ -991,6 +991,142 @@ def test_empty_ocr_text_gets_clear_failure_after_bounded_retries(db_engine, monk
     assert detail["error_message"] == OCR_EMPTY_TEXT_MESSAGE
 
 
+def test_rapidocr_missing_package_is_configuration_failure_without_retry(
+        db_engine, monkeypatch):
+    import worker.main as worker_main
+    from app.ocr_rapidocr import RapidOCRNotConfiguredError
+    from app.receipt_errors import OCR_NOT_CONFIGURED_MESSAGE
+
+    def missing_rapidocr(_image_bytes):
+        raise RapidOCRNotConfiguredError("synthetic missing package")
+
+    class CaptureRedis:
+        def __init__(self):
+            self.jobs = []
+
+        def rpush(self, key, payload):
+            self.jobs.append((key, json.loads(payload)))
+            return 1
+
+    capture = CaptureRedis()
+    monkeypatch.setattr(worker_main, "run_ocr", missing_rapidocr)
+    monkeypatch.setattr(worker_main, "get_redis", lambda: capture)
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+
+    assert worker_main.process_job(job) == "failed"
+    assert capture.jobs == []
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "failed"
+    assert detail["error_message"] == OCR_NOT_CONFIGURED_MESSAGE
+
+
+def test_structuring_failure_needs_review_preserves_raw_text_without_retry(
+        db_engine, monkeypatch):
+    import worker.main as worker_main
+    from app.ocr import MOCK_OCR_TEXT
+    from app.receipt_errors import STRUCTURING_PARSE_FAILURE_MESSAGE
+    from app.receipt_structuring import ReceiptStructuringError
+
+    monkeypatch.setenv("OCR_PROVIDER", "mock")
+
+    def failing_parse(*args, **kwargs):
+        raise ReceiptStructuringError("synthetic parse failure")
+
+    class CaptureRedis:
+        def __init__(self):
+            self.jobs = []
+
+        def rpush(self, key, payload):
+            self.jobs.append((key, json.loads(payload)))
+            return 1
+
+    capture = CaptureRedis()
+    monkeypatch.setattr(worker_main, "parse_receipt_text", failing_parse)
+    monkeypatch.setattr(worker_main, "get_redis", lambda: capture)
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+
+    assert worker_main.process_job(job) == "needs_review"
+    assert capture.jobs == [], "structuring failure must not requeue the job"
+
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["status"] == "needs_review"
+    assert detail["error_message"] == STRUCTURING_PARSE_FAILURE_MESSAGE
+    assert detail["ocr_raw_text"] == MOCK_OCR_TEXT
+    assert detail["processed_at"] is not None
+    assert detail["lines"] == []
+
+    receipt_uuid = uuid.UUID(rid)
+    with db_engine.connect() as conn:
+        inventory_count = conn.execute(
+            text("SELECT count(*) FROM inventory_items WHERE receipt_id=:rid"),
+            {"rid": receipt_uuid},
+        ).scalar_one()
+        transaction_count = conn.execute(
+            text("SELECT count(*) FROM transactions WHERE receipt_id=:rid"),
+            {"rid": receipt_uuid},
+        ).scalar_one()
+    assert inventory_count == 0
+    assert transaction_count == 0
+
+    # The zero upload-time total is not a dead end: once the user supplies
+    # the full corrected line set, confirm treats its sum as the human-approved
+    # total and creates the same inventory/ledger side effects as a normal
+    # review confirmation.
+    confirm = client.post(
+        f"/api/v2/receipts/{rid}/confirm",
+        json={"lines": [{
+            "line_id": None,
+            "raw_name": "鸡蛋",
+            "quantity": 1,
+            "unit": "盒",
+            "price": 12.80,
+            "is_stock_item": True,
+        }]},
+        headers=SERVICE_HEADERS)
+    assert confirm.status_code == 200, confirm.text
+    confirmed = confirm.json()
+    assert confirmed["status"] == "completed"
+    assert confirmed["total_amount"] == 12.80
+    with db_engine.connect() as conn:
+        ledger_amount = conn.execute(
+            text("SELECT amount FROM transactions WHERE receipt_id=:rid"),
+            {"rid": receipt_uuid},
+        ).scalar_one()
+    assert float(ledger_amount) == 12.80
+
+
+def test_worker_heuristic_provider_completes_mock_receipt_without_qwen(
+        db_engine, monkeypatch):
+    import worker.main as worker_main
+
+    monkeypatch.setenv("OCR_PROVIDER", "mock")
+    monkeypatch.setenv("STRUCTURING_PROVIDER", "heuristic")
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+
+    assert worker_main.process_job(job) == "completed"
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
+    assert detail["store_name"] == "永辉超市"
+    assert detail["total_amount"] == 56.10
+    assert detail["ocr_raw_text"]
+    assert len(detail["lines"]) == 4
+    assert detail["inventory_created"] == 4
+    assert all(line["is_stock_item"] for line in detail["lines"])
+
+
 # --- OCR failure path: worker stays alive ----------------------------------
 
 def test_ocr_failure_worker_stays_alive(db_engine):
