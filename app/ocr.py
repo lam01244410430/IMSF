@@ -1,10 +1,8 @@
-"""Qwen-VL fallback OCR (design §7 fallback) + OCR provider switch.
+"""OCR provider switch plus the Qwen-VL fallback provider.
 
-``qwen-vl`` calls the qwen2.5vl:7b model on Ollama (reached through the
-SSH tunnel on 127.0.0.1:11434) with a transcription prompt and returns
-the receipt text. ``mock`` returns canned OCR text for the synthetic
-Step-2 fixture receipt (tests only). All providers return the same
-shape: {"raw_text": str, "fields": dict}.
+All providers return the same shape: {"raw_text": str, "fields": dict}.
+``rapidocr`` runs locally through ONNX Runtime; ``qwen-vl`` calls
+qwen2.5vl:7b on Ollama; ``mock`` returns canned OCR text for tests.
 """
 
 import base64
@@ -13,8 +11,10 @@ import os
 import httpx
 
 from app.ocr_baidu import BaiduNotConfiguredError, BaiduOCRClient
+from app.ocr_rapidocr import RapidOCRClient
 
 _baidu_client: BaiduOCRClient | None = None
+_rapidocr_client: RapidOCRClient | None = None
 
 VL_MODEL = "qwen2.5vl:7b"
 VL_PROMPT = (
@@ -68,19 +68,29 @@ def _get_baidu_client() -> BaiduOCRClient:
     return _baidu_client
 
 
+def _get_rapidocr_client() -> RapidOCRClient:
+    global _rapidocr_client
+    if _rapidocr_client is None:
+        _rapidocr_client = RapidOCRClient()
+    return _rapidocr_client
+
+
 def run_ocr(image_bytes: bytes, provider: str | None = None) -> dict:
     """Run OCR with the configured provider.
 
-    provider: "baidu" | "qwen-vl" | "mock" (env OCR_PROVIDER, default baidu).
-    Raises BaiduNotConfiguredError for baidu without credentials.
+    provider: "baidu" | "rapidocr" | "qwen-vl" | "mock" (env OCR_PROVIDER,
+    default baidu). Raises a provider-specific configuration error when
+    the selected provider is not installed/configured.
     """
     if provider is None:
         provider = os.environ.get("OCR_PROVIDER", "baidu")
     if provider == "baidu":
         return _get_baidu_client().recognize(image_bytes)
+    if provider == "rapidocr":
+        return _get_rapidocr_client().recognize(image_bytes)
     if provider == "qwen-vl":
         return qwen_vl_transcribe(image_bytes)
     if provider == "mock":
         return {"raw_text": MOCK_OCR_TEXT, "fields": {}}
     raise ValueError(f"Unknown OCR_PROVIDER: {provider!r} "
-                     "(expected baidu | qwen-vl | mock)")
+                     "(expected baidu | rapidocr | qwen-vl | mock)")

@@ -34,11 +34,13 @@ never crashes the worker: every per-job exception is caught, logged,
 and the receipt is marked failed (or requeued while attempts remain).
 Retry jobs are put back on Redis before the backoff sleep so a worker
 crash during backoff cannot strand the receipt in ``processing`` (the
-single worker cannot pop the retry until the sleep ends). Config errors
-(Baidu not configured), unreadable image files and Qwen JSON errors
-(already retried once inside the parse step) fail immediately without
-requeue. On failed, processed_at is also set (same "end of processing"
-rule).
+single worker cannot pop the retry until the sleep ends). OCR/object-store
+failures keep that bounded retry policy. Structuring failures are different:
+once OCR text has been persisted, a Qwen/heuristic parse failure moves the
+receipt to terminal ``needs_review`` without inventory or a ledger transaction,
+so the raw sample is preserved instead of being retried uselessly. Config
+errors and unreadable image files fail immediately without requeue. On failed,
+processed_at is also set (same "end of processing" rule).
 """
 
 import json
@@ -61,7 +63,8 @@ from app.db import QUEUE_KEY, get_engine, get_redis
 from app.ledger import insert_receipt_transaction
 from app.ocr import run_ocr
 from app.ocr_baidu import BaiduNotConfiguredError
-from app.qwen import QwenParseError, parse_receipt_text
+from app.ocr_rapidocr import RapidOCRNotConfiguredError
+from app.qwen import QwenParseError
 from app.rag import shelf_life_days_for
 from app.receipt_image_store import (ReceiptImageNotFoundError,
                                      ReceiptImageStoreError,
@@ -72,9 +75,14 @@ from app.receipt_errors import (GENERIC_PROCESSING_FAILURE_MESSAGE,
                                 OCR_NOT_CONFIGURED_MESSAGE,
                                 OCR_QUEUE_UNAVAILABLE_MESSAGE,
                                 OCR_UNAVAILABLE_MESSAGE,
-                                QWEN_PARSE_FAILURE_MESSAGE)
+                                STRUCTURING_NOT_CONFIGURED_MESSAGE,
+                                STRUCTURING_PARSE_FAILURE_MESSAGE)
 from app.reconcile import (check_reconciliation, insert_inventory_item,
                            match_alias, resolve_canonical)
+from app.receipt_parse_heuristic import HeuristicReceiptParseError
+from app.receipt_structuring import (ReceiptStructuringError,
+                                     StructuringConfigurationError,
+                                     parse_receipt_text)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -108,20 +116,26 @@ class ReceiptImageStoreReadError(RuntimeError):
 
 
 # Errors that must NOT be retried: the outcome cannot change on retry.
-NON_RETRYABLE = (BaiduNotConfiguredError, QwenParseError,
-                 ReceiptImageUnavailableError, OcrConfigurationError)
+NON_RETRYABLE = (BaiduNotConfiguredError, RapidOCRNotConfiguredError,
+                 ReceiptImageUnavailableError, OcrConfigurationError,
+                 StructuringConfigurationError)
+STRUCTURING_ERRORS = (ReceiptStructuringError, QwenParseError,
+                      HeuristicReceiptParseError)
 
 
 def _user_failure_message(exc: Exception) -> str:
     """Safe copy stored on the receipt; provider internals stay in logs."""
-    if isinstance(exc, (BaiduNotConfiguredError, OcrConfigurationError)):
+    if isinstance(exc, (BaiduNotConfiguredError, RapidOCRNotConfiguredError,
+                        OcrConfigurationError)):
         return OCR_NOT_CONFIGURED_MESSAGE
     if isinstance(exc, OcrEmptyTextError):
         return OCR_EMPTY_TEXT_MESSAGE
     if isinstance(exc, OcrProviderError):
         return OCR_UNAVAILABLE_MESSAGE
-    if isinstance(exc, QwenParseError):
-        return QWEN_PARSE_FAILURE_MESSAGE
+    if isinstance(exc, STRUCTURING_ERRORS):
+        return STRUCTURING_PARSE_FAILURE_MESSAGE
+    if isinstance(exc, StructuringConfigurationError):
+        return STRUCTURING_NOT_CONFIGURED_MESSAGE
     if isinstance(exc, (ReceiptImageUnavailableError,
                         ReceiptImageStoreReadError)):
         return IMAGE_UNAVAILABLE_MESSAGE
@@ -253,6 +267,20 @@ def process_job(job: dict) -> str:
         log.warning("job receipt=%s FAILED: %s", receipt_id, message)
         return "failed"
 
+    def mark_needs_review(message: str) -> str:
+        # Structuring failed after OCR succeeded. Keep the OCR sample and end
+        # the job as needs_review without creating lines, inventory, or the
+        # ledger transaction; reprocess remains the explicit user retry path.
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE receipts SET status='needs_review',"
+                     " error_message=:msg, processed_at=now(),"
+                     " updated_at=now() WHERE id=:rid"),
+                {"msg": message[:2000], "rid": receipt_id},
+            )
+        log.warning("job receipt=%s NEEDS_REVIEW: %s", receipt_id, message)
+        return "needs_review"
+
     try:
         if not receipt_id:
             raise ValueError(f"job missing receipt_id: {job!r}")
@@ -318,7 +346,7 @@ def process_job(job: dict) -> str:
         # retry budget before the user-facing terminal error.
         try:
             ocr = run_ocr(image_bytes)
-        except BaiduNotConfiguredError:
+        except (BaiduNotConfiguredError, RapidOCRNotConfiguredError):
             raise
         except ValueError as exc:
             if str(exc).startswith("Unknown OCR_PROVIDER"):
@@ -333,25 +361,27 @@ def process_job(job: dict) -> str:
         log.info("job receipt=%s OCR done (%d chars, provider=%s)",
                  receipt_id, len(ocr_text),
                  os.environ.get("OCR_PROVIDER", "baidu"))
+        # Persist the OCR sample before structuring. A structuring failure or
+        # worker crash must not lose the only machine-readable copy of the
+        # receipt text; these samples are the training/evaluation data for
+        # the later LLM-backed structuring path.
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE receipts SET ocr_raw_text=:ocr, updated_at=now()"
+                     " WHERE id=:rid"),
+                {"ocr": ocr_text, "rid": receipt_id},
+            )
 
-        # Step 3: Qwen 14B parse (retry once on invalid JSON, per §6.2).
+        # Step 3: structure OCR text with the configured provider. Unlike OCR
+        # or object-store failures, parse failures are terminal needs_review:
+        # the raw text is already safe, and retrying the same deterministic
+        # parse as a fresh job only loses time without preserving more data.
         with engine.connect() as conn:
             master = load_master_map(conn)
             aliases = load_alias_map(conn, master)
-        parsed = None
-        last_error: Exception | None = None
-        for attempt_no in range(2):
-            try:
-                parsed = parse_receipt_text(
-                    ocr_text,
-                    canonical_names=[v["name"] for v in master.values()])
-                break
-            except QwenParseError as exc:
-                last_error = exc
-                log.warning("job receipt=%s Qwen parse attempt %d failed: %s",
-                            receipt_id, attempt_no + 1, exc)
-        if parsed is None:
-            raise QwenParseError(str(last_error))
+        parsed = parse_receipt_text(
+            ocr_text,
+            canonical_names=[v["name"] for v in master.values()])
 
         # Step 4: canonical mapping (order in app.reconcile:
         # raw_name exact match, then alias (§3.6), then Qwen's suggested
@@ -484,6 +514,8 @@ def process_job(job: dict) -> str:
                  inventory_created, str(total))
         return "completed"
 
+    except STRUCTURING_ERRORS as exc:
+        return mark_needs_review(_user_failure_message(exc))
     except NON_RETRYABLE as exc:
         return mark_failed(_user_failure_message(exc))
     except Exception as exc:  # noqa: BLE001 — worker must never crash (§6.5)

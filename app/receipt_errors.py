@@ -22,6 +22,13 @@ OCR_NOT_CONFIGURED_MESSAGE = (
 QWEN_PARSE_FAILURE_MESSAGE = (
     "票据内容解析失败，收据已保留；请稍后重新识别，或上传更清晰的图片。"
 )
+STRUCTURING_PARSE_FAILURE_MESSAGE = (
+    "票据内容解析失败，收据和识别文字已保留；请检查识别文字后重新识别，"
+    "或上传更清晰的图片。"
+)
+STRUCTURING_NOT_CONFIGURED_MESSAGE = (
+    "票据解析服务尚未配置，收据已保留；请联系管理员完成配置后重新识别。"
+)
 IMAGE_UNAVAILABLE_MESSAGE = (
     "收据图片文件不可用，收据记录已保留；请重新上传图片。"
 )

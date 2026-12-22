@@ -1,0 +1,149 @@
+"""Tests for the heuristic Chinese receipt parser.
+
+Every receipt string below is synthetic test data written for these tests;
+it is not a real customer receipt.
+"""
+
+import pytest
+
+from app.receipt_parse_heuristic import (
+    HeuristicReceiptParseError, parse_receipt_text)
+
+
+SUPERMARKET_TEXT = """
+永辉超市（合成测试数据）
+2026年11月20日 09:12
+商品名称 数量 金额
+农夫山泉 550ml 2瓶 4.00
+鸡蛋 1盒 12.80
+大米 5kg 1袋 32.50
+青菜 0.5斤 6.80
+会员优惠 5.00
+合计 51.10
+实付 51.10
+微信支付 51.10
+"""
+
+RESTAURANT_TEXT = """
+测试餐厅（合成测试数据）
+2026/11/21 18:32:05
+宫保鸡丁 1份 38.00
+米饭 x2 6.00
+服务费 2.00
+总计 46.00
+应付 46.00
+支付宝支付 46.00
+"""
+
+E_INVOICE_TEXT = """
+电子发票（合成测试数据）
+测试便利店
+开票日期：2026-11-22 10:05
+牛奶 250ml 3 12.00
+苹果 0.80kg 8.80
+合计金额 ￥20.80
+"""
+
+
+def test_supermarket_receipt_total_discount_quantities_and_datetime():
+    parsed = parse_receipt_text(SUPERMARKET_TEXT)
+
+    assert parsed["store_name"] == "永辉超市（合成测试数据）"
+    assert parsed["purchased_at"] == "2026-11-20T09:12:00+08:00"
+    assert parsed["total_amount"] == 51.10
+    assert parsed["currency"] == "CNY"
+    assert len(parsed["lines"]) == 5
+
+    water = parsed["lines"][0]
+    assert water == {
+        "raw_name": "农夫山泉 550ml",
+        "quantity": 2,
+        "unit": "瓶",
+        "price": 4.00,
+        "canonical_name": None,
+        "is_stock_item": True,
+    }
+    greens = parsed["lines"][3]
+    assert greens["raw_name"] == "青菜"
+    assert greens["quantity"] == 0.5
+    assert greens["unit"] == "斤"
+
+    discount = parsed["lines"][4]
+    assert discount["raw_name"] == "会员优惠"
+    assert discount["price"] == -5.00
+    assert discount["is_stock_item"] is False
+    assert sum(line["price"] for line in parsed["lines"]) == pytest.approx(51.10)
+
+
+def test_restaurant_receipt_x_quantity_fees_and_paid_total_priority():
+    parsed = parse_receipt_text(RESTAURANT_TEXT)
+
+    assert parsed["store_name"] == "测试餐厅（合成测试数据）"
+    assert parsed["purchased_at"] == "2026-11-21T18:32:05+08:00"
+    assert parsed["total_amount"] == 46.00
+    assert parsed["lines"][1]["raw_name"] == "米饭"
+    assert parsed["lines"][1]["quantity"] == 2
+    assert parsed["lines"][1]["unit"] == "件"
+    assert parsed["lines"][2]["raw_name"] == "服务费"
+    assert parsed["lines"][2]["is_stock_item"] is False
+    assert sum(line["price"] for line in parsed["lines"]) == pytest.approx(46.00)
+
+
+def test_einvoice_receipt_weight_trailing_count_and_yuan_symbol():
+    parsed = parse_receipt_text(E_INVOICE_TEXT)
+
+    assert parsed["store_name"] == "测试便利店"
+    assert parsed["purchased_at"] == "2026-11-22T10:05:00+08:00"
+    assert parsed["total_amount"] == 20.80
+    milk, apple = parsed["lines"]
+    assert milk["raw_name"] == "牛奶 250ml"
+    assert milk["quantity"] == 3
+    assert milk["unit"] == "件"
+    assert milk["price"] == 12.00
+    assert apple["raw_name"] == "苹果"
+    assert apple["quantity"] == 0.8
+    assert apple["unit"] == "kg"
+    assert apple["price"] == 8.80
+
+
+def test_compact_ocr_lines_without_spaces_still_parse():
+    # Synthetic OCR-style text: RapidOCR often returns receipt lines without
+    # the whitespace present in the printed layout.
+    parsed = parse_receipt_text(
+        "永辉超市\n2026-11-20 09:12\n农夫山泉550ml2瓶4.00\n"
+        "鸡蛋1盒12.80\n大米5kg1袋32.50\n青菜1斤6.80\n合计56.10")
+    assert parsed["total_amount"] == 56.10
+    assert parsed["lines"][0]["raw_name"] == "农夫山泉550ml"
+    assert parsed["lines"][0]["quantity"] == 2
+    assert parsed["lines"][0]["unit"] == "瓶"
+    assert sum(line["price"] for line in parsed["lines"]) == pytest.approx(56.10)
+
+
+def test_missing_total_raises_parse_error():
+    with pytest.raises(HeuristicReceiptParseError, match="total"):
+        parse_receipt_text("测试店\n鸡蛋 1盒 12.80")
+
+
+def test_missing_item_lines_raises_parse_error():
+    with pytest.raises(HeuristicReceiptParseError, match="item lines"):
+        parse_receipt_text("测试店\n2026-11-20 09:12\n合计 12.80")
+
+
+def test_cash_received_does_not_override_printed_total():
+    # Synthetic regression case: 实收 can be the cash tendered, so the printed
+    # 合计/应付 total must win when both are present.
+    parsed = parse_receipt_text(
+        "测试店\n鸡蛋 1盒 12.80\n合计 12.80\n实收 20.00\n找零 7.20")
+    assert parsed["total_amount"] == 12.80
+
+
+def test_item_count_after_total_keyword_is_not_read_as_money():
+    parsed = parse_receipt_text(
+        "测试店\n鸡蛋 1盒 12.80\n合计(1件) ￥12.80")
+    assert parsed["total_amount"] == 12.80
+
+
+def test_discount_rate_is_not_invented_as_money():
+    parsed = parse_receipt_text(
+        "测试店\n鸡蛋 1盒 12.80\n会员8折\n合计 12.80")
+    assert all("会员8折" not in line["raw_name"] for line in parsed["lines"])
