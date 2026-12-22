@@ -3,7 +3,7 @@
  * Backend đã hỗ trợ POST /households; không có flow nào khác để tài khoản
  * Mini Program mới rời trạng thái mọi tab đều trống.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Text, View } from '@tarojs/components'
 import Button from '../../ui/primitives/Button'
@@ -23,6 +23,11 @@ export default function CreateHouseholdCard({ onCreated }: CreateHouseholdCardPr
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const mountedRef = useRef(true)
+
+  useEffect(() => () => {
+    mountedRef.current = false
+  }, [])
 
   const handleCreate = async () => {
     const trimmed = name.trim()
@@ -38,6 +43,10 @@ export default function CreateHouseholdCard({ onCreated }: CreateHouseholdCardPr
       // cannot overwrite the created household and offer creation again.
       await queryClient.cancelQueries({ queryKey: ['households'] })
       const household = await createHousehold(trimmed)
+      // Logout/unmount cannot cancel the POST already accepted by the server,
+      // but it must cancel the client-side effects: rewriting the household
+      // selection after logout would undo part of logout.
+      if (!mountedRef.current || !useSessionStore.getState().isLoggedIn) return
       queryClient.setQueryData<Household[]>(['households'], (old) => [
         ...(old ?? []).filter((item) => item.id !== household.id),
         household,
@@ -46,9 +55,11 @@ export default function CreateHouseholdCard({ onCreated }: CreateHouseholdCardPr
       showToast('家庭账本已创建', 'success')
       onCreated?.(household)
     } catch (err) {
-      setError(err instanceof ApiError ? err.messageZh : '创建失败，请稍后重试')
+      if (mountedRef.current) {
+        setError(err instanceof ApiError ? err.messageZh : '创建失败，请稍后重试')
+      }
     } finally {
-      setLoading(false)
+      if (mountedRef.current) setLoading(false)
     }
   }
 

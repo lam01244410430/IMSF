@@ -1,6 +1,6 @@
 /** Component test — Mine navigation entries. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import Mine from './index'
@@ -72,6 +72,51 @@ describe('Mine page', () => {
     renderMine()
     expect(await screen.findByText('退出登录')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '创建家庭账本' })).toBeNull()
+  })
+
+  it('logout trong lúc create household đang chờ không ghi lại household selection', async () => {
+    useSessionStore.setState({ currentHouseholdId: null, households: [] })
+    let resolveCreate: ((value: { statusCode: number; data: unknown }) => void) | undefined
+    vi.mocked(taroMock.request).mockImplementation((opts) => {
+      if (opts.method === 'POST') {
+        return new Promise<{ statusCode: number; data: unknown }>((resolve) => {
+          resolveCreate = resolve
+        }) as never
+      }
+      return Promise.resolve({ statusCode: 200, data: [] }) as never
+    })
+
+    renderMine()
+    const createButton = await screen.findByRole('button', { name: '创建家庭账本' })
+    fireEvent.change(screen.getByLabelText('家庭账本名称'), { target: { value: '我们家' } })
+    fireEvent.click(createButton)
+    await waitFor(() => {
+      expect(taroMock.request).toHaveBeenCalledWith(expect.objectContaining({ method: 'POST' }))
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    expect(useSessionStore.getState().isLoggedIn).toBe(false)
+
+    await act(async () => {
+      resolveCreate?.({
+        statusCode: 201,
+        data: {
+          id: 'hh-late',
+          name: '我们家',
+          default_currency: 'CNY',
+          timezone: 'Asia/Shanghai',
+          locale: 'zh-CN',
+          created_at: null,
+          role: 'owner',
+        },
+      })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(useSessionStore.getState().currentHouseholdId).toBeNull()
+    expect(useSessionStore.getState().households).toEqual([])
+    expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('')
   })
 
   it('account không có household có thể tạo household ngay từ Mine', async () => {
