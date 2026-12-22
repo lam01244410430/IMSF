@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Picker as TaroPicker, Text, View } from '@tarojs/components'
 import Taro, { usePullDownRefresh } from '@tarojs/taro'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import PageHeader from '../../components/PageHeader/PageHeader'
 import OfflineBanner from '../../components/OfflineBanner/OfflineBanner'
 import EmptyState from '../../components/EmptyState/EmptyState'
@@ -45,6 +45,8 @@ import {
   todayDate,
   type Currency,
 } from '../../utils/format'
+
+const HISTORY_PAGE_SIZE = 20
 
 function maintenanceSummary(eq: Equipment): string {
   if (!eq.next_maintenance_date) return '未设置保养周期'
@@ -123,12 +125,16 @@ export default function Maintenance() {
   }, [equipments, selectedId])
   const selected = equipments.find((eq) => eq.id === selectedId) ?? null
 
-  const historyQuery = useQuery({
+  const historyQuery = useInfiniteQuery({
     queryKey: ['maintenance-history', selectedId],
-    queryFn: () => getMaintenanceHistory(selectedId as string),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      getMaintenanceHistory(selectedId as string, { limit: HISTORY_PAGE_SIZE, offset: pageParam }),
+    getNextPageParam: (lastPage, _pages, lastPageParam) =>
+      lastPage.length === HISTORY_PAGE_SIZE ? lastPageParam + HISTORY_PAGE_SIZE : undefined,
     enabled: Boolean(selectedId),
   })
-  const history = historyQuery.data ?? []
+  const history = historyQuery.data?.pages.flatMap((page) => page) ?? []
 
   const [date, setDate] = useState(todayDate(timezone))
   const [maintenanceType, setMaintenanceType] = useState<MaintenanceType>('cleaning')
@@ -377,6 +383,16 @@ export default function Maintenance() {
                       ) : null}
                     </View>
                   ))}
+                  {historyQuery.hasNextPage ? (
+                    <Button
+                      variant='outline'
+                      block
+                      loading={historyQuery.isFetchingNextPage}
+                      onClick={() => void historyQuery.fetchNextPage()}
+                    >
+                      加载更多
+                    </Button>
+                  ) : null}
                 </View>
 
                 <View

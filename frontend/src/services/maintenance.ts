@@ -82,8 +82,16 @@ export function listEquipments(householdId: string): Promise<Equipment[]> {
   return request<Equipment[]>(`/equipments?${q.toString()}`)
 }
 
-export function getMaintenanceHistory(equipmentId: string): Promise<MaintenanceLog[]> {
-  return request<MaintenanceLog[]>(`/equipments/${equipmentId}/maintenance`)
+export function getMaintenanceHistory(
+  equipmentId: string,
+  opts?: { limit?: number; offset?: number },
+): Promise<MaintenanceLog[]> {
+  const q = new URLSearchParams()
+  if (opts?.limit !== undefined) q.set('limit', String(opts.limit))
+  if (opts?.offset !== undefined) q.set('offset', String(opts.offset))
+  const query = q.toString()
+  const suffix = query ? `?${query}` : ''
+  return request<MaintenanceLog[]>(`/equipments/${equipmentId}/maintenance${suffix}`)
 }
 
 export function logMaintenance(

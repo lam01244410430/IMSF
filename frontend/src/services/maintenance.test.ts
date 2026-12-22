@@ -55,6 +55,15 @@ describe('maintenance API paths', () => {
     )
   })
 
+  it('getMaintenanceHistory gửi limit/offset phân trang khi có', async () => {
+    taroMock.request.mockResolvedValue({ statusCode: 200, data: [] })
+    await getMaintenanceHistory('eq-1', { limit: 20, offset: 40 })
+    const url = (taroMock.request.mock.calls[0][0] as { url: string }).url
+    expect(url).toContain('/api/v2/equipments/eq-1/maintenance?')
+    expect(url).toContain('limit=20')
+    expect(url).toContain('offset=40')
+  })
+
   it('logMaintenance POST body nguyên vẹn, gồm cost 0 khi caller truyền 0', async () => {
     taroMock.request.mockResolvedValue({ statusCode: 201, data: { log: null, equipment, transaction: null } })
     await logMaintenance('eq-1', {

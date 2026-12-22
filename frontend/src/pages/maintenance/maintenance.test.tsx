@@ -163,6 +163,32 @@ describe('Maintenance page', () => {
     expect(call.data.performed_at).toMatch(/^20\d\d-\d\d-\d\dT00:00:00/)
   })
 
+
+  it('history quá 20 records có 加载更多 và fetch offset tiếp theo', async () => {
+    const firstPage = Array.from({ length: 20 }, (_, index) => ({
+      ...historyLog,
+      id: `log-${index + 1}`,
+      note: `记录 ${index + 1}`,
+    }))
+    const older = { ...historyLog, id: 'log-21', note: '记录 21' }
+    taroMock.request.mockImplementation(async (opts: { url: string; method?: string }) => {
+      if (opts.url.includes('/api/v2/households')) return { statusCode: 200, data: [household] }
+      if (opts.url.includes('/api/v2/equipments/eq-1/maintenance')) {
+        if (opts.url.includes('offset=20')) return { statusCode: 200, data: [older] }
+        return { statusCode: 200, data: firstPage }
+      }
+      if (opts.url.includes('/api/v2/equipments?')) return { statusCode: 200, data: [equipment] }
+      return { statusCode: 404, data: { detail: 'not found' } }
+    })
+    renderPage()
+    expect(await screen.findByText('记录 20')).toBeTruthy()
+    fireEvent.click(screen.getByText('加载更多'))
+    expect(await screen.findByText('记录 21')).toBeTruthy()
+    expect(taroMock.request).toHaveBeenCalledWith(
+      expect.objectContaining({ url: expect.stringContaining('offset=20') }),
+    )
+  })
+
   it('cost 0 vẫn là cost hợp lệ và được gửi kèm currency', async () => {
     mockApi({ log: { ...historyLog, id: 'log-zero', cost: 0 }, equipment, transaction: null })
     renderPage()
