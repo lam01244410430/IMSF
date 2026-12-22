@@ -14,7 +14,7 @@
 | Ngày hoàn thành bản V1.0 | `2026-12-22` (`75e0326`) | Commit chốt bản V1.0 |
 | Số tệp mã nguồn (`.py`/`.ts`/`.tsx`, trừ test/deps) | **254 tệp** | Theo `scripts/generate_source_pdf.py` |
 | Tổng dòng mã nguồn (`.py`/`.ts`/`.tsx`, không trống) | **29.667 dòng** | Khớp trực tiếp với phạm vi xuất PDF 60 trang |
-| Tổng dòng toàn dự án (gồm thêm CSS/SCSS/Alembic/Scripts, trừ test/deps) | **39.661 dòng** (36.571 dòng không trống / 287 tệp) | Phân bổ: `app/` 6.429; `worker/` 541; `alembic/` 1.848; `scripts/` 874; `web/src/` 18.315; `frontend/src/` 11.654 |
+| Tổng dòng toàn dự án (`.py`/`.ts`/`.tsx`/`.css`/`.scss`/`.html`, gồm Alembic/Scripts, trừ test/deps) | **39.457 dòng** (36.383 dòng không trống / 283 tệp) | Phân bổ: `app/` 6.429; `worker/` 541; `alembic/` 1.848; `scripts/` 865; `web/src/` 18.315; `frontend/src/` 11.459 |
 | Ngôn ngữ lập trình chính | `Python; TypeScript; JavaScript; CSS` | Backend FastAPI + Web React/Vite + Mini Program Taro |
 | Kiến trúc hệ thống | Đa nền tảng (Backend REST API + Async Worker + Web + WeChat Mini Program) | 1 đơn gộp toàn hệ thống theo quyết định chốt V1.0 |
 | Triển khai công khai hiện có | Web: `https://imsf-web.vercel.app`; API: `https://imsf.go.altare.global` | Ghi nhận từ `README.md` và `docs/operations.md` |
@@ -63,7 +63,7 @@
 |---|---|
 | 开发的硬件环境 | `x86_64 通用计算服务器/个人计算机（CPU 4核及以上、内存 8GB 及以上、磁盘 50GB 及以上）` |
 | 运行的硬件环境 | `服务端：x86_64/ARM64 云服务器（CPU 2核及以上、内存 2GB 及以上、磁盘 20GB 及以上）；客户端：支持现代浏览器的桌面/移动终端及智能手机` |
-| 开发该软件的操作系统 | `Linux (Ubuntu 22.04/24.04) / Windows / macOS` |
+| 开发该软件的操作系统 | `Linux (Ubuntu 22.04/24.04)` |
 | 软件开发环境 / 开发工具 | `Python 3.12、Node.js 22、Vite 8.3.8、Taro 4.3.3、TypeScript 5.9、Alembic、Git` |
 | 该软件的运行平台 / 操作系统 | `服务端：Linux；客户端：Web 浏览器（Chrome/Edge/Firefox/Safari）及微信小程序（iOS/Android）` |
 | 软件运行支撑环境 / 支持软件 | `FastAPI、Uvicorn、PostgreSQL 16（含 pgvector 扩展）、Redis 7、React 18、S3 兼容对象存储` |
