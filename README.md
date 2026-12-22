@@ -9,9 +9,13 @@ same reform. This repo has its own port, database, and deployment.
 - **Website:** https://imsf-web.vercel.app — `web/` (Vite + React + TS +
   DaisyUI 5.8.2 + Tailwind v4, theme `imsf-swiss`); routes `/`, `/login`,
   `/register`, `/app/*` (login required), `/blog`, `/blog/:id`, `/knowledge`.
-  API calls go through the Vercel proxy `/api/*` → Oregon.
-- **Working backend:** FastAPI on Oregon EC2 (52.13.176.85) port **8002** —
-  `GET /health`, API under `/api/v2`. See `docs/operations.md`.
+  API calls go through the Vercel proxy `/api/*` → Altare.
+- **Working backend:** FastAPI on Altare at
+  https://imsf.go.altare.global — `GET /health`, API under `/api/v2`.
+  The repo root `Procfile` defines the Altare web/worker commands; see
+  `docs/operations.md` for the deploy settings that remain in the Altare
+  console. The old Oregon EC2 backend is stopped and is not the production
+  target.
 - **Backend mirror:** https://imsf-api.vercel.app — `/health` + OpenAPI only,
   not the working backend.
 - **WeChat Mini Program:** `frontend/` (Taro) — Mini Program only. The Taro
@@ -20,21 +24,21 @@ same reform. This repo has its own port, database, and deployment.
 
 ## Stack
 
-- **API:** FastAPI (Python 3.12) on port **8002** — `GET /health`, API under `/api/v2`
-- **Database:** PostgreSQL 16, database `imsf` (container `imsf-db`, host port 127.0.0.1:55434)
-- **Queue/cache:** Redis (container `imsf-redis`, host port 127.0.0.1:6379)
+- **API:** FastAPI (Python 3.12) — `GET /health`, API under `/api/v2`
+- **Database:** PostgreSQL (production connection supplied through `DATABASE_URL`)
+- **Queue:** Redis-compatible `REDIS_URL` for receipt jobs
 - **AI:** self-hosted Qwen 2.5 14B via Ollama on the GPU VM (`GPU_HOST`, ephemeral IP — see `.env.example`)
 - **OCR:** Baidu 通用票据识别 (receipt recognition)
 
-## Quick start (Oregon host)
+## Quick start (local backend)
 
 ```bash
 cp .env.example .env   # fill in real values; never commit .env
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-set -a; source /home/ubuntu/imsf.env; set +a   # host env file (0600)
+set -a; source .env; set +a
 alembic upgrade head
-.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8002
-curl http://127.0.0.1:8002/health   # {"status": "ok"}
+.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+curl http://127.0.0.1:8000/health   # {"status": "ok"}
 ```
 
 Website: `cd web && npm ci && npm run dev` (build: `npm run build`).
@@ -45,7 +49,7 @@ Website: `cd web && npm ci && npm run dev` (build: `npm run build`).
 - `web/` — standalone website (Vite + React + TS + DaisyUI); `PRODUCT.md` /
   `DESIGN.md` at the repo root are its hand-written Impeccable equivalents
 - `frontend/` — Taro React app for the WeChat Mini Program only
-- `alembic/` — migrations (head: 0007, recipe likes/saves)
+- `alembic/` — migrations (current head is enforced by backend tests)
 - `worker/` — receipt-processing worker (Redis queue)
 - `tests/` — pytest suite
 - `docs/` — operator notes (`docs/operations.md`)

@@ -1,39 +1,51 @@
 # IMSF — Operations note
 
-Short, verified facts for whoever runs the live system. Last updated in
-Dashboard Phase A (2026-11-22, branch `task/DASH-A-header-darkmode`).
-Nothing here is a guess: every item was read from the live host or the code.
+Short, verified facts for whoever runs the live system. Last updated for
+the Altare backend migration on 2026-12-22. Nothing here is a guess: items
+about the live service were read from the live host, code, or provider
+documentation; console-only values are explicitly marked as external.
 
-## Backend — Oregon EC2 (52.13.176.85)
+## Backend — Altare
 
-- **Live API:** uvicorn on port **8002** (`app.main:app`), behind Caddy on
-  port 80. Caddy proxies `/api/v2/*` → 127.0.0.1:8002 and `/api/chat*` →
-  127.0.0.1:5000 (Guiyan agent — do not touch).
-- **Start/restart:** `/tmp/start_uvicorn_imsf.sh` — run detached with
-  `setsid nohup` (a plain `nohup ... &` over SSH dies when the session
-  drops). The script has **no `--reload`**: uvicorn does **NOT auto-reload
-  after a merge**. After every merge that changes the backend, kill the old
-  process, restart on main with that script, and verify `/health` plus the
-  OpenAPI routes.
-- **Root path quirk:** `GET http://52.13.176.85/` returns **200 with an
-  empty body** — Caddy has no handle for `/`, so this is expected, not an
-  error. Real API traffic is under `/api/v2/*` (unknown path → 404 JSON
-  from uvicorn).
-- **Vercel backend mirror:** https://imsf-api.vercel.app serves `/health`
-  + OpenAPI only. It is **not** the working backend; Oregon :8002 is.
-- **Protection Bypass for Automation:** a bypass secret was added to the
-  backend Vercel project (`prj_HSPRBiXTF4DtdRtRjMUXUi4TVruD`) by `vercel
-  curl` during Phase 1B. Revoke it from the Vercel dashboard when
-  convenient.
+- **Live API:** https://imsf.go.altare.global (`GET /health`, API under
+  `/api/v2`). The old Oregon EC2 backend is stopped as part of the
+  migration; do not start it for ordinary operations.
+- **Repo-provided runtime contract:** root `Procfile` starts the web process
+  with `sh scripts/start_altare_web.sh`. That script runs
+  `python -m alembic upgrade head` and then execs uvicorn on `0.0.0.0` and
+  `$PORT`. New migrations therefore run before the new web process accepts
+  traffic; keep migrations backward-compatible with the previously running
+  version during rollout. The optional `worker` Procfile entry is ready to
+  add as an Altare process when a Redis-compatible resource is connected.
+- **Detected build:** Altare should use the repository root, Python runtime,
+  `requirements.txt` install, no separate build command, and health path
+  `/health`. Use Python 3.12 unless the runtime is deliberately upgraded.
+- **Deploy mechanism:** Altare can deploy every push to `main` when the app
+  is GitHub-connected and `onPush` is `deploy`. Otherwise a team member with
+  Altare access can run `altr deploy <app> --ref main`; `altr deploy` reads
+  the commit already pushed to GitHub, not local files. Team API tokens are
+  created in the Altare console and stored outside this repo.
+- **Required settings are outside the repo:** database/resource connections
+  and secrets such as `DATABASE_URL`, `REDIS_URL` (receipt queue/worker),
+  `JWT_SECRET`, OCR keys and `RECEIPT_STORAGE_DIR` live in Altare variables.
+  Never print or commit their values.
+- **Vercel backend mirror:** https://imsf-api.vercel.app is not the working
+  backend; do not route production traffic to it unless its database and
+  environment are deliberately configured and verified.
 
-## Daily cron — 08:00 Asia/Shanghai
+## Daily jobs — legacy Oregon cron, not migrated here
+
+The old Oregon cron below is historical and must not be restarted with the
+Oregon host:
 
 ```
 0 8 * * * cd /home/ubuntu/IMSF && set -a; . /home/ubuntu/imsf.env; set +a; .venv/bin/python -m app.jobs.daily && .venv/bin/python -m app.jobs.send_wechat >> /home/ubuntu/imsf-jobs.log 2>&1
 ```
 
-- Env file `/home/ubuntu/imsf.env` is mode **0600**, owned by `ubuntu`.
-  Never print it, never commit it.
+No Altare command-job configuration exists in this repository. If daily
+notifications are re-enabled on Altare, configure command jobs in the console
+for `python -m app.jobs.daily` and `python -m app.jobs.send_wechat` with the
+same secret variables; never print or commit those values.
 
 ## Email login (Phase 2, migration 0006)
 
@@ -97,7 +109,7 @@ Nothing here is a guess: every item was read from the live host or the code.
 
 - Website: https://imsf-web.vercel.app (Vercel project `imsf-web`,
   Git-linked to `main`, deploys `web/dist/`; `/api/*` rewrites to
-  `http://52.13.176.85/api/*` via `web/vercel.json`). A push to `main`
+  `https://imsf.go.altare.global/api/*` via `web/vercel.json`). A push to `main`
   redeploys it; pushes to other branches do not change the live site.
 - Custom domain `imsf.whodesignthis.com` is still deferred: it needs Lam's
-  DNS step (A record `imsf` → 52.13.176.85).
+  DNS decision; the current production hostname is the Vercel hostname above.
