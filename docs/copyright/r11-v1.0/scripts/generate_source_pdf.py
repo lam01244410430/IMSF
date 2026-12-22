@@ -41,6 +41,8 @@ INCLUDE_PREFIXES = (
 INCLUDE_EXTS = (".py", ".ts", ".tsx")
 EXCLUDE_SUBSTRINGS = (
     ".test.",
+    ".spec.",
+    "/test/",
     "__tests__",
     "__mocks__",
     "node_modules/",

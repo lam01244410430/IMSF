@@ -12,8 +12,8 @@
 | Repo GitHub | `https://github.com/lam01244410430/IMSF` (PUBLIC) | `createdAt`: `2026-11-18T17:00:35Z` |
 | Ngày commit đầu tiên | `2026-11-19` (`fd66d7e`) | `git log --reverse` |
 | Ngày hoàn thành bản V1.0 | `2026-12-22` (`75e0326`) | Commit chốt bản V1.0 |
-| Số tệp mã nguồn (`.py`/`.ts`/`.tsx`, trừ test/deps) | **258 tệp** | Theo `scripts/generate_source_pdf.py` |
-| Tổng dòng mã nguồn (`.py`/`.ts`/`.tsx`, không trống) | **29.865 dòng** | Khớp trực tiếp với phạm vi xuất PDF 60 trang |
+| Số tệp mã nguồn (`.py`/`.ts`/`.tsx`, trừ test/deps) | **254 tệp** | Theo `scripts/generate_source_pdf.py` |
+| Tổng dòng mã nguồn (`.py`/`.ts`/`.tsx`, không trống) | **29.667 dòng** | Khớp trực tiếp với phạm vi xuất PDF 60 trang |
 | Tổng dòng toàn dự án (gồm thêm CSS/SCSS/Alembic/Scripts, trừ test/deps) | **39.661 dòng** (36.571 dòng không trống / 287 tệp) | Phân bổ: `app/` 6.429; `worker/` 541; `alembic/` 1.848; `scripts/` 874; `web/src/` 18.315; `frontend/src/` 11.654 |
 | Ngôn ngữ lập trình chính | `Python; TypeScript; JavaScript; CSS` | Backend FastAPI + Web React/Vite + Mini Program Taro |
 | Kiến trúc hệ thống | Đa nền tảng (Backend REST API + Async Worker + Web + WeChat Mini Program) | 1 đơn gộp toàn hệ thống theo quyết định chốt V1.0 |
@@ -68,7 +68,7 @@
 | 该软件的运行平台 / 操作系统 | `服务端：Linux；客户端：Web 浏览器（Chrome/Edge/Firefox/Safari）及微信小程序（iOS/Android）` |
 | 软件运行支撑环境 / 支持软件 | `FastAPI、Uvicorn、PostgreSQL 16（含 pgvector 扩展）、Redis 7、React 18、S3 兼容对象存储` |
 | 编程语言 | `Python; TypeScript; JavaScript; CSS` |
-| 源程序量（行数） | `29865`（注：核心代码 `.py/.ts/.tsx` 非空行数；若含样式与迁移脚本总计 39661 行，建议填 `29865` 与源程序 PDF 统计口径一致） |
+| 源程序量（行数） | `29667`（注：核心代码 `.py/.ts/.tsx` 非空行数，与源程序 PDF 统计口径完全一致） |
 | 开发目的 | `面向家庭日常饮食、库存与财务协作场景，提供“拍一张小票同步更新冰箱库存与家庭账本”的一体化管理工具，减少临期食材浪费并提升家庭记账效率。` |
 | 面向领域 / 行业 | `家庭生活服务 / 个人与家庭财务及库存管理` |
 | 软件的主要功能 | `1. 账号认证与家庭协作：支持Web端邮箱密码登录（argon2id哈希+限流保护）与微信小程序登录，支持多成员家庭数据隔离共享。2. 小票智能识别与2%对账核对：上传小票照片后经Redis异步队列调用OCR与大模型抽取商品明细与金额，偏差超2%自动拦截待人工核对，确认后单一事务同步入库并记账。3. 智能冰箱与临期一键追踪：按冷藏/冷冻/常温分区管理保质期，支持临期食材一键“已用完”或“再放三天”。4. 多币种家庭账本与月度统计：支持手动记账与14种货币独立汇总统计，不混算不换算。5. 社区菜谱与购物清单：支持按临期食材检索菜谱、点赞收藏并一键生成家庭购物清单。6. 家电保养与站内通知：记录设备保养周期与日志并关联支出，跨端同步未读提醒。7. 系统管理后台：提供白名单鉴权下的运营总览、用户启停、菜谱发布、系统监控与只追加审计日志。` |
