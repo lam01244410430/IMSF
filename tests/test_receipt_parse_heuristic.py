@@ -197,6 +197,18 @@ def test_subtotal_header_preserves_fractional_quantity_order():
     assert parsed["lines"][0]["price"] == 10
 
 
+def test_header_allows_spec_column_and_currency_label():
+    # Synthetic regression case: common receipt headers may include extra
+    # specification columns and currency units without changing column order.
+    parsed = parse_receipt_text(
+        "测试店\n商品 规格 数量 单价 金额（元）\n苹果 2 3 6\n合计 6")
+    assert parsed["lines"][0]["quantity"] == 2
+
+    parsed = parse_receipt_text(
+        "测试店\n商品 规格 单价 数量 金额(元)\n苹果 3 2 6\n合计 6")
+    assert parsed["lines"][0]["quantity"] == 2
+
+
 def test_ambiguous_whole_number_table_columns_raise_parse_error():
     # Synthetic conservative case: without a header, choosing either 2 or 3
     # would invent inventory quantity evidence the receipt did not print.

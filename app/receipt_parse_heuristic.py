@@ -53,8 +53,9 @@ UNIT_PATTERN = "|".join(sorted((re.escape(unit) for unit in UNITS), key=len,
                                reverse=True))
 
 COLUMN_HEADER_TOKENS = tuple(sorted((
-    "商品名称", "项目名称", "商品", "品名", "项目", "名称",
-    "数量", "单价", "金额", "小计", "总价", "单位",
+    "商品名称", "项目名称", "规格型号", "商品", "品名", "项目", "名称",
+    "规格", "型号", "条码", "货号", "数量", "单价", "金额", "小计",
+    "总价", "单位", "（元）", "(元)", "元",
 ), key=len, reverse=True))
 
 END_AMOUNT_RE = re.compile(
