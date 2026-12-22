@@ -30,8 +30,8 @@ same reform. This repo has its own port, database, and deployment.
 - **Receipt images:** local disk in development; S3-compatible object
   storage in deployed multi-process environments (`S3_BUCKET` and the
   endpoint/key variables supplied by the platform)
-- **AI:** self-hosted Qwen 2.5 14B via Ollama on the GPU VM (`GPU_HOST`, ephemeral IP — see `.env.example`)
-- **OCR:** Baidu 通用票据识别 (receipt recognition)
+- **Receipt structuring:** configurable provider (`STRUCTURING_PROVIDER`) — deterministic Chinese-receipt heuristic for the self-hosted Altare pilot, or self-hosted Qwen 2.5 14B via Ollama (`GPU_HOST`, ephemeral IP — see `.env.example`) where that service exists
+- **OCR:** configurable provider (`OCR_PROVIDER`) — local CPU RapidOCR for the self-hosted Altare pilot; Baidu 通用票据识别 remains an option for environments with verified Baidu credentials
 
 ## Quick start (local backend)
 

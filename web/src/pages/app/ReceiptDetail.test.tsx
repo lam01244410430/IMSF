@@ -100,7 +100,7 @@ describe('ReceiptDetailPage review editing', () => {
           return Promise.resolve(jsonResponse(reprocessErrorBody, reprocessStatus))
         }
         initialDetail = detail({
-          status: 'pending', lines: [], total_amount: 0, error_message: null,
+          status: 'pending', error_message: null,
         })
         return Promise.resolve(jsonResponse({ id: 'r-1', status: 'pending' }, 202))
       }
@@ -126,14 +126,14 @@ describe('ReceiptDetailPage review editing', () => {
     vi.restoreAllMocks()
   })
 
-  it('does not reprocess when the destructive-action confirmation is cancelled', async () => {
+  it('does not reprocess when the confirmation is cancelled', async () => {
     initialDetail = detail({ status: 'failed', error_message: '图片模糊' })
     vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '重新识别' }))
     expect(window.confirm).toHaveBeenCalledWith(
-      '重新识别将清除当前识别明细和未提交的修改，并使用原图片重新处理。确定继续吗？',
+      '重新识别将放弃当前未提交的修改，并使用原图片重新处理；识别成功后会替换当前明细。确定继续吗？',
     )
     expect(reprocessCalls).toHaveLength(0)
   })
@@ -147,8 +147,8 @@ describe('ReceiptDetailPage review editing', () => {
     await waitFor(() => expect(reprocessCalls).toHaveLength(1))
     expect(reprocessCalls[0].method).toBe('POST')
     expect(reprocessCalls[0].body).toBeUndefined()
-    expect(await screen.findByText('小票自动识别暂不可用。')).toBeDefined()
-    expect(screen.queryByText('大米 5kg')).toBeNull()
+    expect(await screen.findByText('小票仍处于待识别状态；状态更新后页面会自动刷新。')).toBeDefined()
+    expect(screen.getByText('Gạo')).toBeDefined()
   })
 
   it('keeps unsubmitted edits and explains the cause when the original image is missing', async () => {
@@ -180,15 +180,25 @@ describe('ReceiptDetailPage review editing', () => {
   })
 
   it.each([
-    ['zh-CN', '小票自动识别暂不可用。'],
-    ['vi', 'Tính năng tự động nhận diện hóa đơn tạm thời không khả dụng.'],
-    ['en', 'Automatic receipt recognition is temporarily unavailable.'],
-  ])('shows a neutral recognition notice for pending receipts in %s', async (lang, message) => {
+    ['zh-CN', '小票仍处于待识别状态；状态更新后页面会自动刷新。'],
+    ['vi', 'Hóa đơn vẫn đang chờ nhận diện; trang sẽ tự cập nhật khi trạng thái thay đổi.'],
+    ['en', 'This receipt is still awaiting recognition; the page will update when its status changes.'],
+  ])('shows a truthful processing notice for pending receipts in %s', async (lang, message) => {
     initialDetail = detail({ status: 'pending', lines: [] })
     window.localStorage.setItem('imsf.lang', lang)
     renderPage()
     expect(await screen.findByText(message)).toBeDefined()
     expect(screen.queryByText(/GPU|虚假的识别进度/)).toBeNull()
+  })
+
+  it('polls a pending receipt until recognition reaches review', async () => {
+    initialDetail = detail({ status: 'pending', lines: [] })
+    renderPage()
+    expect(await screen.findByText('小票仍处于待识别状态；状态更新后页面会自动刷新。')).toBeDefined()
+
+    initialDetail = detail()
+    expect(await screen.findByText('大米 5kg', {}, { timeout: 3500 })).toBeDefined()
+    expect(screen.queryByText('小票仍处于待识别状态；状态更新后页面会自动刷新。')).toBeNull()
   })
 
   it('adds a line with line_id null plus raw/canonical names in the confirm payload', async () => {
@@ -273,6 +283,44 @@ describe('ReceiptDetailPage review editing', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认入库记账' }))
     expect(await screen.findByText('明细已在其他页面或会话中更新，请刷新后再试。')).toBeDefined()
     expect(screen.queryByText('这张小票已不在待核对状态，请刷新后查看。')).toBeNull()
+  })
+
+  it('allows confirm from the corrected line sum when the machine total is missing', async () => {
+    initialDetail = detail({ total_amount: 0, total_amount_present: false })
+    renderPage()
+    expect(await screen.findByText('大米 5kg')).toBeDefined()
+    expect(screen.getByText(/未识别总计/)).toBeDefined()
+
+    const button = screen.getByRole('button', { name: '确认入库记账' }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+
+    await waitFor(() => expect(confirmBodies).toHaveLength(1))
+    expect(confirmBodies[0].lines[0]).toMatchObject({ line_id: 'l-1', price: 95 })
+  })
+
+  it('keeps confirm disabled for an explicitly machine-read zero total', async () => {
+    initialDetail = detail({ total_amount: 0, total_amount_present: true })
+    renderPage()
+    expect(await screen.findByText('大米 5kg')).toBeDefined()
+
+    expect(screen.getByText(/机器识别总计为 0，无法确认支出/)).toBeDefined()
+    expect(screen.getByText('机器识别总计为 0 时无法确认支出，请重新识别或核对原图。')).toBeDefined()
+    const button = screen.getByRole('button', { name: '确认入库记账' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    fireEvent.click(button)
+    expect(confirmBodies).toHaveLength(0)
+  })
+
+  it('keeps confirm disabled for a missing-total receipt on an older backend contract', async () => {
+    initialDetail = detail({ total_amount: 0 })
+    renderPage()
+    expect(await screen.findByText('大米 5kg')).toBeDefined()
+
+    const button = screen.getByRole('button', { name: '确认入库记账' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    fireEvent.click(button)
+    expect(confirmBodies).toHaveLength(0)
   })
 
   it('adopts the returned id for an added line before a second confirm', async () => {

@@ -26,7 +26,8 @@
  * - GET /receipts?household_id → `[receipt]` (no lines);
  *   GET /receipts/{id} → receipt + `lines` + `inventory_created`;
  *   POST /receipts/{id}/reprocess (no body) → 202 `{id,status:"pending"}`;
- *   only failed/needs_review, clears the OCR line set server-side.
+ *   only failed/needs_review. Existing lines stay server-side until the
+ *   worker atomically replaces them after a successful fresh parse.
  *   POST /receipts/{id}/confirm `{lines: [{line_id, quantity, unit,
  *   price, is_stock_item, raw_name?, canonical_name?}]}` → 200; 409 when
  *   no longer needs_review; 422 for an invalid line. The payload is the
@@ -244,6 +245,10 @@ export interface Receipt {
 }
 
 export interface ReceiptDetail extends Receipt {
+  /** False when total_amount is still the upload-time placeholder rather
+   *  than a machine-read receipt total. Only the detail payload exposes
+   *  this provenance flag; older backends omit it. */
+  total_amount_present?: boolean
   lines: ReceiptLine[]
   inventory_created: number
 }
@@ -572,6 +577,30 @@ export function listReceipts(
 
 export function getReceipt(id: string): Promise<ReceiptDetail> {
   return apiGetJson<ReceiptDetail>(`/api/v2/receipts/${id}`)
+}
+
+export async function uploadReceipt(
+  householdId: string,
+  image: File,
+  idempotencyKey: string,
+): Promise<{ id: string; status: ReceiptStatus }> {
+  const body = new FormData()
+  body.set('household_id', householdId)
+  body.set('image', image, image.name)
+  const res = await apiFetch('/api/v2/receipts', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body,
+  })
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { detail?: string } | null
+    const err = new Error(
+      typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`,
+    ) as Error & { status?: number }
+    err.status = res.status
+    throw err
+  }
+  return (await res.json()) as { id: string; status: ReceiptStatus }
 }
 
 export async function reprocessReceipt(id: string): Promise<{ id: string; status: ReceiptStatus }> {

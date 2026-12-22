@@ -463,7 +463,8 @@ def get_receipt(receipt_id: uuid.UUID,
     engine = get_engine()
     with engine.connect() as conn:
         row = conn.execute(
-            text(f"SELECT {_RECEIPT_COLS} FROM receipts WHERE id=:rid"),
+            text(f"SELECT {_RECEIPT_COLS}, total_amount_present"
+                 " FROM receipts WHERE id=:rid"),
             {"rid": receipt_id},
         ).first()
         if not row:
@@ -485,6 +486,7 @@ def get_receipt(receipt_id: uuid.UUID,
             {"rid": receipt_id},
         ).scalar_one()
     out = _receipt_row(row)
+    out["total_amount_present"] = bool(row[15])
     out["lines"] = [{
         "id": str(ln[0]), "line_no": ln[1], "raw_name": ln[2],
         "quantity": float(ln[3]), "unit": ln[4], "price": float(ln[5]),

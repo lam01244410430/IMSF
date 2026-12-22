@@ -2,16 +2,18 @@
  * Receipt detail (/app/receipts/:id) — processing state + review/confirm.
  *
  * Honest states, no fake progress:
- * - pending / processing: the receipt is NOT being processed right now
- *   (automatic recognition is off — the GPU server is down), so the
- *   page says so plainly instead of showing a progress bar. No
- *   polling: polling a dead worker would only pretend work is happening.
+ * - pending / processing: the worker may still be processing the image,
+ *   so the page polls until a terminal state instead of showing a fake
+ *   percentage. A dead queue simply remains pending; no progress is
+ *   invented.
  * - failed: shows the backend error_message when present.
  * - needs_review: line editor + summary + confirm action.
  * - completed: read-only lines + how many items went to the fridge.
  *
  * D-F2: failed/needs_review expose 重新识别 behind an explicit browser
- * confirmation because it discards the OCR line set and unsubmitted edits.
+ * confirmation because it discards unsubmitted edits. Server-side OCR lines
+ * remain visible as the last known-good evidence until a fresh parse replaces
+ * them atomically.
  * D-F3 is closed: review submits the full corrected line set — existing
  * lines update, omitted lines delete, and added lines submit line_id=null
  * with raw_name. canonical_name can map a line to a master ingredient.
@@ -127,6 +129,28 @@ export function ReceiptDetailPage() {
     load()
   }, [load])
 
+  useEffect(() => {
+    if (!detail) return
+    if (detail.status !== 'pending' && detail.status !== 'processing') return
+    const currentStatus = detail.status
+    const timer = window.setInterval(() => {
+      getReceipt(detail.id)
+        .then((fresh) => {
+          if (fresh.status === currentStatus) return
+          setDetail(fresh)
+          if (fresh.status !== 'pending' && fresh.status !== 'processing') {
+            setDrafts(fresh.lines.map(toDraft))
+            setConfirmed(null)
+          }
+        })
+        .catch(() => {
+          // A transient network error must not replace the receipt with a
+          // page-level error while recognition is still in progress.
+        })
+    }, 2000)
+    return () => window.clearInterval(timer)
+  }, [detail])
+
   const updateDraft = (index: number, patch: Partial<LineDraft>) => {
     setDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)))
   }
@@ -231,16 +255,17 @@ export function ReceiptDetailPage() {
   const handleReprocess = async () => {
     if (!detail || reprocessing) return
     const ok = window.confirm(
-      '重新识别将清除当前识别明细和未提交的修改，并使用原图片重新处理。确定继续吗？',
+      '重新识别将放弃当前未提交的修改，并使用原图片重新处理；识别成功后会替换当前明细。确定继续吗？',
     )
     if (!ok) return
     setReprocessing(true)
     setReprocessError(null)
     try {
       await reprocessReceipt(detail.id)
-      // Optimistically leave the destructive editing surface before the
-      // refetch lands; the backend has already reset the row to pending.
-      setDetail({ ...detail, status: 'pending', lines: [], error_message: null, inventory_created: 0 })
+      // Leave the editing surface before the refetch lands, but keep the
+      // server-side lines visible: reprocess preserves them as the last
+      // known-good evidence until a fresh parse succeeds.
+      setDetail({ ...detail, status: 'pending', error_message: null, inventory_created: 0 })
       setDrafts([])
       setConfirmed(null)
       load()
@@ -290,7 +315,14 @@ export function ReceiptDetailPage() {
   const canReprocess = detail.status === 'failed' || detail.status === 'needs_review'
   const currency = resolveCurrency(detail.currency)
   const linesSum = round2(drafts.reduce((acc, d) => acc + (draftPrice(d) || 0), 0))
-  const recon = reconciliationDiff(detail.total_amount, linesSum)
+  const machineTotalMissing = detail.total_amount <= 0 && detail.total_amount_present === false
+  const machineTotalZero = detail.total_amount === 0 && detail.total_amount_present === true
+  // When OCR/structuring could not read any total, the backend treats the
+  // user-corrected line sum as the human-approved total at confirm time.
+  // Use that same effective total for the client-side gate. An explicitly
+  // machine-read zero total remains impossible to confirm as an expense.
+  const reconciliationTotal = machineTotalMissing ? linesSum : detail.total_amount
+  const recon = reconciliationDiff(reconciliationTotal, linesSum)
   const isReview = detail.status === 'needs_review' && !confirmed
   const stuck = detail.status === 'pending' || detail.status === 'processing'
 
@@ -320,7 +352,7 @@ export function ReceiptDetailPage() {
 
       {stuck && (
         <div className="notice notice-neutral" role="status">
-          {t['receipt.recognitionUnavailable']}
+          {t['receipt.recognitionProcessing']}
         </div>
       )}
 
@@ -448,11 +480,14 @@ export function ReceiptDetailPage() {
                   行小计合计 {formatMoney(linesSum, currency)}
                 </span>
                 <span>
-                  小票总计 {formatMoney(detail.total_amount, currency)}
+                  小票总计 {machineTotalMissing ? '未识别' : formatMoney(detail.total_amount, currency)}
                 </span>
                 <span>
-                  差异 {formatMoney(recon.diff, currency)}（{recon.pct}%）
-                  {recon.withinThreshold ? ' · 在 2% 以内' : ' · 超出 2%，请核对'}
+                  {machineTotalMissing
+                    ? `差异 未识别总计，将按行小计合计 ${formatMoney(linesSum, currency)} 确认`
+                    : machineTotalZero
+                      ? `差异 ${formatMoney(recon.diff, currency)}；机器识别总计为 0，无法确认支出`
+                      : `差异 ${formatMoney(recon.diff, currency)}（${recon.pct}%）${recon.withinThreshold ? ' · 在 2% 以内' : ' · 超出 2%，请核对'}`}
                 </span>
               </div>
               {confirmError && (
@@ -482,7 +517,13 @@ export function ReceiptDetailPage() {
                 {confirming ? '确认中…' : '确认入库记账'}
               </button>
               {!recon.withinThreshold && (
-                <p className="page-note">差异超出 2% 时无法确认，请先核对各行金额。</p>
+                <p className="page-note">
+                  {machineTotalMissing
+                    ? '请至少填写一行有效金额后才能确认。'
+                    : machineTotalZero
+                      ? '机器识别总计为 0 时无法确认支出，请重新识别或核对原图。'
+                      : '差异超出 2% 时无法确认，请先核对各行金额。'}
+                </p>
               )}
             </>
           ) : (
