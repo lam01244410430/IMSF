@@ -1,0 +1,28 @@
+{
+  "software_full_name": "IMSF家庭库存与账本管理软件",
+  "software_short_name": "IMSF",
+  "version": "V1.0",
+  "header_text": "IMSF家庭库存与账本管理软件 V1.0",
+  "owner_name": "阮仁黄林",
+  "owner_type": "外国自然人",
+  "development_mode": "单独开发",
+  "rights_acquisition": "原始取得",
+  "rights_scope": "全部权利",
+  "publication_status": "已发表（首次发表日期与地点待著作权人最终确认）",
+  "snapshot_commit": "75e03261670503e80911b516fb455e309532c2a4",
+  "snapshot_short": "75e0326",
+  "repo_url": "https://github.com/lam01244410430/IMSF",
+  "repo_created_at_utc": "2026-11-18T17:00:35Z",
+  "first_commit_date": "2026-11-19",
+  "completion_date": "2026-12-22",
+  "source_pdf": {
+    "filename": "IMSF家庭库存与账本管理软件-V1.0-源程序鉴别材料.pdf",
+    "pages": 60,
+    "lines_per_page": 52,
+    "min_lines_per_page": 50
+  },
+  "manual_pdf": {
+    "filename": "IMSF家庭库存与账本管理软件-V1.0-用户操作说明书.pdf",
+    "min_lines_per_page": 30
+  }
+}
