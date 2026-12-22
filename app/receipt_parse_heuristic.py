@@ -180,7 +180,8 @@ def _looks_like_size_not_quantity(quantity: float, unit: str) -> bool:
         and quantity.is_integer()
 
 
-def _split_quantity(head: str) -> tuple[str, float, str]:
+def _split_quantity(head: str,
+                    table_mode: str | None = None) -> tuple[str, float, str]:
     x_match = X_QTY_RE.match(head)
     if x_match:
         name = _clean(x_match.group("name"))
@@ -204,10 +205,23 @@ def _split_quantity(head: str) -> tuple[str, float, str]:
         first = float(table.group("first"))
         second = float(table.group("second"))
         # Chinese receipts commonly print unit-price / quantity / amount,
-        # while some use quantity / unit-price / amount. An integer beside a
-        # decimal is much more likely to be the piece count; otherwise prefer
-        # the second column, matching the dominant unit-price-first layout.
-        quantity = first if first.is_integer() and not second.is_integer() else second
+        # while some use quantity / unit-price / amount. Use the printed
+        # header when OCR preserved it. Without that evidence, two unequal
+        # whole numbers are genuinely ambiguous (both multiply to the line
+        # amount), so guessing can silently put the unit price into inventory
+        # as a stock count. Decimal/integer pairs remain a documented
+        # heuristic: the integer is much more often the piece count.
+        if table_mode == "quantity_first":
+            quantity = first
+        elif table_mode == "unit_price_first":
+            quantity = second
+        elif first == second:
+            quantity = first
+        elif first.is_integer() and second.is_integer():
+            raise HeuristicReceiptParseError(
+                "ambiguous whole-number quantity/unit-price columns")
+        else:
+            quantity = first if first.is_integer() and not second.is_integer() else second
         if name:
             return name, quantity, "件"
 
@@ -220,7 +234,7 @@ def _split_quantity(head: str) -> tuple[str, float, str]:
     return head, 1, "件"
 
 
-def _parse_item_line(line: str) -> dict | None:
+def _parse_item_line(line: str, table_mode: str | None = None) -> dict | None:
     end = END_AMOUNT_RE.match(line)
     if not end:
         return None
@@ -231,7 +245,7 @@ def _parse_item_line(line: str) -> dict | None:
         price = _number(end.group("amount"))
     except ValueError:
         return None
-    raw_name, quantity, unit = _split_quantity(head)
+    raw_name, quantity, unit = _split_quantity(head, table_mode)
     raw_name = raw_name.strip(" ，,;；")
     if not raw_name:
         return None
@@ -244,6 +258,18 @@ def _parse_item_line(line: str) -> dict | None:
         "canonical_name": None,
         "is_stock_item": is_stock,
     }
+
+
+def _table_mode(lines: list[str]) -> str | None:
+    for line in lines:
+        compact = line.replace(" ", "")
+        quantity_at = compact.find("数量")
+        unit_price_at = compact.find("单价")
+        if quantity_at >= 0 and unit_price_at >= 0:
+            if quantity_at < unit_price_at:
+                return "quantity_first"
+            return "unit_price_first"
+    return None
 
 
 def parse_receipt_text(ocr_text: str,
@@ -261,8 +287,10 @@ def parse_receipt_text(ocr_text: str,
     total_candidates: list[tuple[int, float]] = []
     lines: list[dict] = []
 
-    for raw in (ocr_text or "").splitlines():
-        line = _clean(raw)
+    cleaned_lines = [_clean(raw) for raw in (ocr_text or "").splitlines()]
+    table_mode = _table_mode(cleaned_lines)
+
+    for line in cleaned_lines:
         if not line:
             continue
 
@@ -285,7 +313,7 @@ def parse_receipt_text(ocr_text: str,
         if _is_payment_or_meta(line):
             continue
 
-        item = _parse_item_line(line)
+        item = _parse_item_line(line, table_mode)
         if item is not None:
             lines.append(item)
             continue

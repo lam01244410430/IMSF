@@ -158,6 +158,25 @@ def test_unit_price_before_quantity_uses_quantity_column():
     assert parsed["lines"][0]["price"] == 7.00
 
 
+def test_whole_number_table_columns_use_printed_header_order():
+    # Synthetic regression case: 2 × 3 = 6 is ambiguous unless the receipt
+    # header says whether quantity or unit price comes first.
+    parsed = parse_receipt_text(
+        "测试店\n商品 数量 单价 金额\n苹果 2 3 6\n合计 6")
+    assert parsed["lines"][0]["quantity"] == 2
+
+    parsed = parse_receipt_text(
+        "测试店\n商品 单价 数量 金额\n苹果 3 2 6\n合计 6")
+    assert parsed["lines"][0]["quantity"] == 2
+
+
+def test_ambiguous_whole_number_table_columns_raise_parse_error():
+    # Synthetic conservative case: without a header, choosing either 2 or 3
+    # would invent inventory quantity evidence the receipt did not print.
+    with pytest.raises(HeuristicReceiptParseError, match="ambiguous"):
+        parse_receipt_text("测试店\n苹果 2 3 6\n合计 6")
+
+
 def test_spaced_quantity_and_unit_still_parse():
     # Synthetic OCR spacing variant of `鸡蛋1盒12.80`.
     parsed = parse_receipt_text(
