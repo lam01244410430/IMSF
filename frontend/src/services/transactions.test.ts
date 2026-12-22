@@ -83,11 +83,11 @@ describe('transactions API paths', () => {
     expect(body).not.toHaveProperty('receipt_id')
     expect(body.type).toBe('expense')
   })
-  it('patchTransaction: PATCH /transactions/{id}', async () => {
+  it('patchTransaction: PUT alias /transactions/{id} vì wx.request không có PATCH', async () => {
     taroMock.request.mockResolvedValue({ statusCode: 200, data: manualTx })
     await patchTransaction('tx-1', { amount: 90, note: '晚饭' })
     expect(taroMock.request).toHaveBeenCalledWith(
-      expect.objectContaining({ method: 'PATCH', url: expect.stringContaining('/api/v2/transactions/tx-1') }),
+      expect.objectContaining({ method: 'PUT', url: expect.stringContaining('/api/v2/transactions/tx-1') }),
     )
   })
   it('deleteTransaction: DELETE /transactions/{id}', async () => {

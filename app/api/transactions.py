@@ -5,7 +5,8 @@
   NEVER accepted from the client (only the worker/confirm path creates
   receipt transactions — see app/ledger.py); sending it is a 422.
 - PATCH / DELETE /api/v2/transactions/{id}: only when ``receipt_id IS
-  NULL``; a receipt transaction returns 409 (§3.1).
+  NULL``; a receipt transaction returns 409 (§3.1). PATCH also has a PUT
+  alias because WeChat ``wx.request`` does not support PATCH.
 - GET /api/v2/spending/summary: per-currency expense summary. ``currency``
   is REQUIRED — missing it returns 400 (§5.4); the summary never sums
   across currencies (§5.3) and never includes income.
@@ -179,6 +180,7 @@ def _load_transaction_or_404(conn, transaction_id: uuid.UUID):
     return row
 
 
+@router.put("/{transaction_id}")
 @router.patch("/{transaction_id}")
 def patch_transaction(transaction_id: uuid.UUID,
                       body: TransactionPatch,
@@ -194,18 +196,23 @@ def patch_transaction(transaction_id: uuid.UUID,
                 status_code=409,
                 detail="Cannot edit a transaction created from a receipt;"
                        " correct the receipt instead")
+        fields = body.model_fields_set
         sets: list[str] = []
         params: dict = {"tid": transaction_id}
-        if body.amount is not None:
+        if "amount" in fields and body.amount is not None:
             sets.append("amount=:amount")
             params["amount"] = body.amount
-        if body.category is not None:
+        if "category" in fields and body.category is not None:
             sets.append("category=:category")
             params["category"] = body.category
-        if body.note is not None:
+        if "note" in fields:
+            # Field-presence semantics: explicit null clears the note. The
+            # Mini Program edit form always sends note=null for an empty
+            # input, so treating null as absent would make notes impossible
+            # to clear.
             sets.append("note=:note")
             params["note"] = body.note
-        if body.occurred_at is not None:
+        if "occurred_at" in fields and body.occurred_at is not None:
             sets.append("occurred_at=:occurred")
             params["occurred"] = body.occurred_at
         if not sets:
