@@ -11,6 +11,10 @@ from pathlib import Path
 
 from sqlalchemy import text
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 from app.api.receipts import ALLOWED_EXT
 from app.db import get_engine
 from app.receipt_image_store import (object_image_exists, put_object_image,

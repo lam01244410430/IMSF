@@ -416,6 +416,22 @@ def test_upload_worker_and_image_use_object_storage(db_engine, monkeypatch):
     assert image.content == (FIXTURES / "synthetic_receipt.png").read_bytes()
 
 
+def test_backfill_script_imports_when_run_by_path():
+    env = dict(os.environ)
+    env.pop("S3_BUCKET", None)
+    result = subprocess.run(
+        [sys.executable,
+         "scripts/migrate_receipt_images_to_object_storage.py"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 2, result.stderr
+    assert "S3_BUCKET is not configured" in result.stdout
+
+
 def test_backfill_copies_legacy_local_image_without_deleting_it(
         db_engine, monkeypatch):
     from scripts.migrate_receipt_images_to_object_storage import main
