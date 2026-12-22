@@ -47,7 +47,7 @@ os.environ["DATABASE_URL"] = _test_url()
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.db import get_engine  # noqa: E402
+from app.db import get_engine, get_redis  # noqa: E402
 from app.main import app  # noqa: E402
 
 client = TestClient(app)
@@ -438,5 +438,23 @@ def test_migration_0015_gate(test_db):
     engine.dispose()
     assert tables == 0
     assert users == 0
-    command.upgrade(cfg, "head")
+    r = get_redis()
+    r.set("login_lock:migration-import@example.com", "1", ex=900)
+    r.set("register_rl:migration-import-ip", "4", ex=3600)
+    try:
+        command.upgrade(cfg, "head")
+    finally:
+        r.delete("login_lock:migration-import@example.com",
+                 "register_rl:migration-import-ip")
     assert current() == "0015"
+    engine = sa.create_engine(_test_url())
+    with engine.connect() as conn:
+        copied = conn.execute(
+            text("SELECT key, count FROM auth_rate_limits"
+                 " WHERE key LIKE '%migration-import%'")
+        ).all()
+    engine.dispose()
+    assert dict(copied) == {
+        "login_lock:migration-import@example.com": 1,
+        "register_rl:migration-import-ip": 4,
+    }
