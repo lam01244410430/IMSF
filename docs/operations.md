@@ -18,7 +18,10 @@ documentation; console-only values are explicitly marked as external.
   version during rollout. The receipt worker is intentionally not in the
   Procfile yet: receipt images currently use local filesystem paths, so a
   separate worker would not reliably share them and redeploys would not be
-  durable. Choose/configure durable object storage before enabling it.
+  durable. Choose/configure durable object storage before enabling it;
+  until `RECEIPT_WORKER_ENABLED=1` is set, Altare receipt upload/reprocess
+  endpoints fail closed with a controlled 503 instead of queueing work that
+  no worker can complete.
 - **Detected build:** Altare should use the repository root, Python runtime,
   `requirements.txt` install, no separate build command, and health path
   `/health`. Use Python 3.12 unless the runtime is deliberately upgraded.
