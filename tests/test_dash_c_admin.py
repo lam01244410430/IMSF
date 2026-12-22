@@ -29,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # --- env for the app under test (must be set before importing app) -------
 os.environ.setdefault("IMSF_SERVICE_TOKEN", "test-service-token")
-os.environ.setdefault("JWT_SECRET", "test-jwt-secret")
+os.environ.setdefault("JWT_SECRET", "test-jwt-secret-0123456789abcdef")
 os.environ.pop("IMSF_ADMIN_USER_IDS", None)
 os.environ.pop("IMSF_GPU_EXPECTED_OFF", None)
 
@@ -423,7 +423,7 @@ def test_disable_reenable_invalidates_tokens(db_engine, monkeypatch):
 
     payload = jwt.decode(
         r.json()["access_token"],
-        os.environ.get("JWT_SECRET", "test-jwt-secret"),
+        os.environ.get("JWT_SECRET", "test-jwt-secret-0123456789abcdef"),
         algorithms=["HS256"])
     assert payload["ver"] == 3
 
