@@ -146,19 +146,16 @@ def recover_stale_receipts(stale_seconds: int | None = None,
     if redis_client is None:
         redis_client = get_redis()
     engine = get_engine()
-    with engine.begin() as conn:
+    with engine.connect() as conn:
         rows = conn.execute(
-            text("UPDATE receipts SET recovery_enqueued_at=now()"
-                 " WHERE id IN ("
-                 " SELECT id FROM receipts"
+            text("SELECT id, household_id, image_object_key FROM receipts"
                  " WHERE status IN ('pending', 'processing')"
                  " AND COALESCE(processing_started_at, created_at) <"
                  " now() - make_interval(secs => :stale)"
                  " AND (recovery_enqueued_at IS NULL OR"
                  " recovery_enqueued_at < now() - make_interval(secs => :stale))"
                  " ORDER BY COALESCE(processing_started_at, created_at)"
-                 " LIMIT :limit)"
-                 " RETURNING id, household_id, image_object_key"),
+                 " LIMIT :limit"),
             {"stale": stale_seconds, "limit": limit},
         ).all()
     enqueued = 0
@@ -181,10 +178,23 @@ def recover_stale_receipts(stale_seconds: int | None = None,
         }
         try:
             redis_client.rpush(QUEUE_KEY, json.dumps(job))
-        except Exception as exc:  # noqa: BLE001 — retry on a later scan
+        except Exception as exc:  # noqa: BLE001 — retry on the next scan
+            # Do not mark recovery_enqueued_at unless a recovery copy really
+            # reached Redis. Marking before enqueue would suppress the next
+            # scan for a job that is still missing from the queue.
             log.warning("recovery receipt=%s enqueue failed: %s",
                         receipt_id, exc)
             continue
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("UPDATE receipts SET recovery_enqueued_at=now()"
+                         " WHERE id=:rid AND status IN ('pending', 'processing')"),
+                    {"rid": receipt_id},
+                )
+        except Exception as exc:  # noqa: BLE001 — duplicate recovery is safe
+            log.warning("recovery receipt=%s marker update failed: %s",
+                        receipt_id, exc)
         enqueued += 1
         log.warning("recovery receipt=%s requeued stale %s job",
                     receipt_id, "object" if object_key else "local")

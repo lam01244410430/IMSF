@@ -849,6 +849,47 @@ def test_stale_recovery_scan_requeues_lost_pending_job_once(db_engine):
         ).scalar_one() is True
 
 
+class RecoveryFailingRedis:
+    def rpush(self, key, payload):
+        raise ConnectionError("redis unavailable")
+
+
+def test_stale_recovery_scan_does_not_mark_unenqueued_job(db_engine):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    _pop_receipt_job(rid)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET processing_started_at="
+                 " now() - interval '11 minutes' WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+
+    assert worker_main.recover_stale_receipts(
+        stale_seconds=600, limit=10,
+        redis_client=RecoveryFailingRedis()) == 0
+    with db_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT recovery_enqueued_at FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one() is None
+
+    capture = RecoveryCaptureRedis()
+    assert worker_main.recover_stale_receipts(
+        stale_seconds=600, limit=10, redis_client=capture) == 1
+    assert len(capture.jobs) == 1
+    with db_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT recovery_enqueued_at IS NOT NULL"
+                 " FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one() is True
+
+
 def test_stale_recovery_scan_ignores_fresh_and_terminal_receipts(db_engine):
     import worker.main as worker_main
 
