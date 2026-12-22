@@ -51,14 +51,13 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import app.api.knowledge as knowledge_api  # noqa: E402
 from app.auth import mint_access_token, mint_refresh_token  # noqa: E402
-from app.db import get_redis  # noqa: E402
 from app.main import app  # noqa: E402
 from app.passwords import hash_password  # noqa: E402
 
 client = TestClient(app)
 
 TRUNCATE_SQL = (
-    "TRUNCATE admin_audit_events, job_runs, transactions,"
+    "TRUNCATE auth_rate_limits, admin_audit_events, job_runs, transactions,"
     " shopping_lists, shopping_list_items,"
     " notifications, equipment_maintenance_logs,"
     " knowledge_documents, inventory_items, receipt_lines,"
@@ -102,6 +101,16 @@ def db_engine(test_db):
 
 def _db():
     return sa.create_engine(_test_url())
+
+
+def clear_login_rl(email):
+    engine = _db()
+    with engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM auth_rate_limits WHERE key=:key"),
+            {"key": f"login_rl:{email.strip().lower()}"},
+        )
+    engine.dispose()
 
 
 def create_user(email=None, openid=None, name="Test User"):
@@ -386,7 +395,7 @@ def test_disable_reenable_invalidates_tokens(db_engine, monkeypatch):
     r = client.get("/api/v2/knowledge/search?q=milk",
                    headers={"Authorization": f"Bearer {old_access}"})
     assert r.status_code == 403
-    get_redis().delete("login_rl:flow-user@example.com")
+    clear_login_rl("flow-user@example.com")
     r = client.post("/api/v2/auth/email/login",
                     json={"email": "flow-user@example.com",
                           "password": "Password123"})
@@ -404,7 +413,7 @@ def test_disable_reenable_invalidates_tokens(db_engine, monkeypatch):
     r = client.post("/api/v2/auth/refresh",
                     json={"refresh_token": old_refresh})
     assert r.status_code == 401
-    get_redis().delete("login_rl:flow-user@example.com")
+    clear_login_rl("flow-user@example.com")
     r = client.post("/api/v2/auth/email/login",
                     json={"email": "flow-user@example.com",
                           "password": "Password123"})
