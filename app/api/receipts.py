@@ -2,6 +2,7 @@
 
 - POST /api/v2/receipts: multipart image (jpg/png/webp, <= 10MB),
   household_id, optional store_name / purchased_at. Saves the image to
+  durable object storage when configured, otherwise to
   /var/lib/imsf/receipts/{household_id}/{receipt_id}.{ext} (dirs
   0755), pushes a job to Redis, returns 202 {id, status: "pending"}.
   Supports Idempotency-Key (Redis, 24h TTL). total_amount is NOT taken
@@ -45,7 +46,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -55,6 +56,12 @@ from app.db import (IDEMPOTENCY_PREFIX, IDEMPOTENCY_TTL_SECONDS, QUEUE_KEY,
 from app.ledger import insert_receipt_transaction
 from app.rag import shelf_life_days_for
 from app.receipt_errors import OCR_QUEUE_UNAVAILABLE_MESSAGE
+from app.receipt_image_store import (ReceiptImageNotFoundError,
+                                     ReceiptImageStoreError,
+                                     object_image_exists,
+                                     object_storage_enabled,
+                                     put_object_image, read_object_image,
+                                     receipt_object_key)
 from app.reconcile import (check_reconciliation, insert_inventory_item,
                            normalize_name, resolve_canonical)
 
@@ -69,19 +76,25 @@ ALLOWED_EXT = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 
 def _receipt_worker_enabled() -> bool:
     configured = os.environ.get("RECEIPT_WORKER_ENABLED")
-    if configured is not None:
-        return configured.strip().lower() in ("1", "true", "yes", "on")
-    # Altare web processes are web-only until durable receipt storage and a
-    # worker process are deliberately configured. Legacy single-host
-    # deployments keep the historical enabled default.
-    return os.environ.get("ALTARE") != "1"
+    explicitly_enabled = configured is not None and \
+        configured.strip().lower() in ("1", "true", "yes", "on")
+    if configured is not None and not explicitly_enabled:
+        return False
+    if os.environ.get("ALTARE") == "1":
+        # Altare filesystems are ephemeral and separate per process. Do not
+        # accept receipt work there until both the worker rollout and durable
+        # object storage are deliberately configured.
+        return explicitly_enabled and object_storage_enabled()
+    # Legacy single-host deployments keep the historical enabled default;
+    # explicit RECEIPT_WORKER_ENABLED=0 above still disables them.
+    return True
 
 
 def _require_receipt_worker() -> None:
     if not _receipt_worker_enabled():
         raise HTTPException(
             status_code=503,
-            detail="Receipt processing is not available on this deployment")
+            detail="票据识别服务尚未在此部署环境启用，请稍后再试。")
 
 
 def _storage_dir() -> Path:
@@ -210,21 +223,40 @@ async def upload_receipt(
                                 detail="purchased_at must be ISO 8601")
 
     receipt_id = uuid.uuid4()
-    dest_dir = _storage_dir() / str(household_id)
-    dest_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
-    dest = dest_dir / f"{receipt_id}{ext}"
-    dest.write_bytes(content)
-    os.chmod(dest, 0o644)
+    object_key = None
+    image_path = None
+    if object_storage_enabled():
+        object_key = receipt_object_key(household_id, receipt_id, ext)
+        try:
+            put_object_image(object_key, content, ALLOWED_EXT[ext])
+        except ReceiptImageStoreError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="收据图片存储服务暂时不可用，请稍后再试。") from exc
+    else:
+        dest_dir = _storage_dir() / str(household_id)
+        try:
+            dest_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
+            dest = dest_dir / f"{receipt_id}{ext}"
+            dest.write_bytes(content)
+            os.chmod(dest, 0o644)
+        except OSError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="收据图片存储服务暂时不可用，请稍后再试。") from exc
+        image_path = str(dest)
 
     with engine.begin() as conn:
         conn.execute(
             text("INSERT INTO receipts (id, household_id,"
-                 " uploaded_by_user_id, image_url, store_name, purchased_at,"
+                 " uploaded_by_user_id, image_url, image_object_key,"
+                 " store_name, purchased_at,"
                  " total_amount, currency, status, processing_started_at)"
-                 " VALUES (:id, :h, :u, :url, :store, :purchased, 0, :cur,"
-                 " 'pending', now())"),
+                 " VALUES (:id, :h, :u, :url, :object_key, :store, :purchased,"
+                 " 0, :cur, 'pending', now())"),
             {"id": receipt_id, "h": household_id, "u": ident.user_id,
              "url": f"/api/v2/receipts/{receipt_id}/image",
+             "object_key": object_key,
              "store": store_name, "purchased": purchased_dt, "cur": currency},
         )
     if idem_redis_key:
@@ -235,10 +267,16 @@ async def upload_receipt(
             log.warning("receipt=%s idempotency key store failed: %s",
                         receipt_id, exc)
     try:
-        redis_client.rpush(QUEUE_KEY, json.dumps({
-            "receipt_id": str(receipt_id), "household_id": str(household_id),
-            "image_path": str(dest), "attempts": 0,
-        }))
+        job = {
+            "receipt_id": str(receipt_id),
+            "household_id": str(household_id),
+            "attempts": 0,
+        }
+        if object_key:
+            job["image_object_key"] = object_key
+        else:
+            job["image_path"] = image_path
+        redis_client.rpush(QUEUE_KEY, json.dumps(job))
     except Exception as exc:  # noqa: BLE001 — keep the receipt recoverable
         log.error("receipt=%s initial queue enqueue failed: %s",
                   receipt_id, exc)
@@ -345,7 +383,7 @@ def reprocess_receipt(receipt_id: uuid.UUID,
     with engine.begin() as conn:
         row = conn.execute(
             text("SELECT household_id, status, ocr_raw_text, error_message,"
-                 " processed_at, processing_started_at"
+                 " processed_at, processing_started_at, image_object_key"
                  " FROM receipts WHERE id=:rid FOR UPDATE"),
             {"rid": receipt_id},
         ).first()
@@ -373,6 +411,32 @@ def reprocess_receipt(receipt_id: uuid.UUID,
                 status_code=409,
                 detail="Cannot reprocess a receipt that already created"
                        " inventory or ledger entries")
+        object_key = row[6]
+        image_ref = {}
+        if object_key:
+            try:
+                exists = object_image_exists(object_key)
+            except ReceiptImageStoreError as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail="收据图片存储服务暂时不可用，请稍后再试。") from exc
+            if not exists:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Receipt image file is missing; upload the receipt"
+                           " again")
+            image_ref = {"image_object_key": object_key}
+        else:
+            candidates = sorted((_storage_dir() / str(row[0])).glob(
+                f"{receipt_id}.*"))
+            if not candidates:
+                # Raising inside this transaction rolls the reset back too: a
+                # missing image must not destroy the reviewable line set.
+                raise HTTPException(
+                    status_code=409,
+                    detail="Receipt image file is missing; upload the receipt"
+                           " again")
+            image_ref = {"image_path": str(candidates[0])}
         line_rows = [
             dict(r._mapping)
             for r in conn.execute(
@@ -394,20 +458,14 @@ def reprocess_receipt(receipt_id: uuid.UUID,
             {"rid": receipt_id},
         )
         household_id = row[0]
-        candidates = sorted((_storage_dir() / str(household_id)).glob(
-            f"{receipt_id}.*"))
-        if not candidates:
-            # Raising inside this transaction rolls the reset back too: a
-            # missing image must not destroy the reviewable line set.
-            raise HTTPException(
-                status_code=409,
-                detail="Receipt image file is missing; upload the receipt"
-                       " again")
     try:
-        get_redis().rpush(QUEUE_KEY, json.dumps({
-            "receipt_id": str(receipt_id), "household_id": str(household_id),
-            "image_path": str(candidates[0]), "attempts": 0,
-        }))
+        job = {
+            "receipt_id": str(receipt_id),
+            "household_id": str(household_id),
+            "attempts": 0,
+            **image_ref,
+        }
+        get_redis().rpush(QUEUE_KEY, json.dumps(job))
     except Exception as exc:
         # Redis is outside the DB transaction, so compensate explicitly:
         # restore the review state and exact line ids before returning an
@@ -685,14 +743,29 @@ def get_receipt_image(receipt_id: uuid.UUID,
     engine = get_engine()
     with engine.connect() as conn:
         row = conn.execute(
-            text("SELECT household_id, image_url FROM receipts WHERE id=:rid"),
+            text("SELECT household_id, image_url, image_object_key"
+                 " FROM receipts WHERE id=:rid"),
             {"rid": receipt_id},
         ).first()
         if not row:
             raise HTTPException(status_code=404, detail="Receipt not found")
         require_receipt_household(uuid.UUID(str(row[0])), ident)
-    # image_url stores the API path (§5.5), not a file path; the file on
-    # disk is {receipt_id}.{ext} under the household directory.
+    object_key = row[2]
+    if object_key:
+        try:
+            content = read_object_image(object_key)
+        except ReceiptImageNotFoundError as exc:
+            raise HTTPException(
+                status_code=404, detail="Image file not found") from exc
+        except ReceiptImageStoreError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="收据图片存储服务暂时不可用，请稍后再试。") from exc
+        ext = Path(object_key).suffix.lower()
+        return Response(content=content,
+                        media_type=ALLOWED_EXT.get(ext, "image/jpeg"))
+    # image_url stores the API path (§5.5), not a file path; legacy rows use
+    # {receipt_id}.{ext} under the household directory on local disk.
     candidates = sorted((_storage_dir() / str(row[0])).glob(f"{receipt_id}.*"))
     if not candidates:
         raise HTTPException(status_code=404, detail="Image file not found")

@@ -662,6 +662,51 @@ def test_reprocess_disabled_on_altare_preserves_lines(db_engine, monkeypatch):
         ln["id"] for ln in before["lines"]]
 
 
+def test_reprocess_requeues_object_storage_key(db_engine, monkeypatch):
+    from tests.fake_s3 import FakeS3Client
+
+    fake_s3 = FakeS3Client()
+    monkeypatch.setenv("S3_BUCKET", "imsf-test-receipts")
+    monkeypatch.setattr("app.receipt_image_store._s3_client", lambda: fake_s3)
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    before = get_detail(rid)
+    first_key = f"receipts/{before['household_id']}/{rid}.png"
+    assert fake_s3.objects[("imsf-test-receipts", first_key)][0]
+
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 202, r.text
+    job = pop_job()
+    assert job["receipt_id"] == rid
+    assert job["image_object_key"] == first_key
+    assert "image_path" not in job
+    reset = get_detail(rid)
+    assert reset["status"] == "pending"
+    assert reset["lines"] == []
+
+
+def test_reprocess_missing_object_preserves_lines(db_engine, monkeypatch):
+    from tests.fake_s3 import FakeS3Client
+
+    fake_s3 = FakeS3Client()
+    monkeypatch.setenv("S3_BUCKET", "imsf-test-receipts")
+    monkeypatch.setattr("app.receipt_image_store._s3_client", lambda: fake_s3)
+    rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
+    assert status == "needs_review"
+    before = get_detail(rid)
+    key = f"receipts/{before['household_id']}/{rid}.png"
+    del fake_s3.objects[("imsf-test-receipts", key)]
+
+    r = client.post(f"/api/v2/receipts/{rid}/reprocess",
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 409, r.text
+    after = get_detail(rid)
+    assert after["status"] == before["status"]
+    assert [ln["id"] for ln in after["lines"]] == [
+        ln["id"] for ln in before["lines"]]
+
+
 def test_reprocess_missing_image_rolls_back_reset(db_engine, monkeypatch):
     rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
     assert status == "needs_review"

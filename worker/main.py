@@ -1,7 +1,8 @@
 """Receipt-processing worker (design §6).
 
 Redis consumer on ``imsf:receipt-jobs``; job =
-{"receipt_id", "household_id", "image_path", "attempts"}.
+{"receipt_id", "household_id", "image_path" or "image_object_key",
+"attempts"}.
 
 Implements §6.2 steps 1-6, including the Step 3 additions:
 - canonical mapping refinement (``app.reconcile.resolve_canonical``):
@@ -62,6 +63,9 @@ from app.ocr import run_ocr
 from app.ocr_baidu import BaiduNotConfiguredError
 from app.qwen import QwenParseError, parse_receipt_text
 from app.rag import shelf_life_days_for
+from app.receipt_image_store import (ReceiptImageNotFoundError,
+                                     ReceiptImageStoreError,
+                                     read_object_image)
 from app.receipt_errors import (GENERIC_PROCESSING_FAILURE_MESSAGE,
                                 IMAGE_UNAVAILABLE_MESSAGE,
                                 OCR_EMPTY_TEXT_MESSAGE,
@@ -96,7 +100,11 @@ class OcrEmptyTextError(RuntimeError):
 
 
 class ReceiptImageUnavailableError(RuntimeError):
-    """The queued receipt image cannot be read from local storage."""
+    """The queued receipt image is missing permanently."""
+
+
+class ReceiptImageStoreReadError(RuntimeError):
+    """Object storage is temporarily unable to read the queued image."""
 
 
 # Errors that must NOT be retried: the outcome cannot change on retry.
@@ -114,7 +122,8 @@ def _user_failure_message(exc: Exception) -> str:
         return OCR_UNAVAILABLE_MESSAGE
     if isinstance(exc, QwenParseError):
         return QWEN_PARSE_FAILURE_MESSAGE
-    if isinstance(exc, ReceiptImageUnavailableError):
+    if isinstance(exc, (ReceiptImageUnavailableError,
+                        ReceiptImageStoreReadError)):
         return IMAGE_UNAVAILABLE_MESSAGE
     return GENERIC_PROCESSING_FAILURE_MESSAGE
 
@@ -225,6 +234,7 @@ def process_job(job: dict) -> str:
     receipt_id = job.get("receipt_id")
     household_id = job.get("household_id")
     image_path = job.get("image_path")
+    image_object_key = job.get("image_object_key")
     attempts = int(job.get("attempts") or 0)
     log.info("job receipt=%s household=%s attempts=%s",
              receipt_id, household_id, attempts)
@@ -244,14 +254,25 @@ def process_job(job: dict) -> str:
         return "failed"
 
     try:
-        if not receipt_id or not image_path:
-            raise ValueError(f"job missing receipt_id/image_path: {job!r}")
-        try:
-            with open(image_path, "rb") as fh:
-                image_bytes = fh.read()
-        except OSError as exc:
-            raise ReceiptImageUnavailableError(
-                f"cannot read receipt image {image_path}: {exc}") from exc
+        if not receipt_id or not (image_path or image_object_key):
+            raise ValueError(f"job missing receipt_id/image reference: {job!r}")
+        if image_object_key:
+            try:
+                image_bytes = read_object_image(image_object_key)
+            except ReceiptImageNotFoundError as exc:
+                raise ReceiptImageUnavailableError(
+                    f"receipt image object {image_object_key} not found") from exc
+            except ReceiptImageStoreError as exc:
+                raise ReceiptImageStoreReadError(
+                    f"cannot read receipt image object {image_object_key}:"
+                    f" {exc}") from exc
+        else:
+            try:
+                with open(image_path, "rb") as fh:
+                    image_bytes = fh.read()
+            except OSError as exc:
+                raise ReceiptImageUnavailableError(
+                    f"cannot read receipt image {image_path}: {exc}") from exc
 
         # Step 1: pending -> processing. A requeued job (attempts > 0)
         # still shows 'processing' from its previous attempt, so it

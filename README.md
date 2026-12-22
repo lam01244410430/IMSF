@@ -27,6 +27,9 @@ same reform. This repo has its own port, database, and deployment.
 - **API:** FastAPI (Python 3.12) — `GET /health`, API under `/api/v2`
 - **Database:** PostgreSQL (production connection supplied through `DATABASE_URL`)
 - **Queue:** Redis-compatible `REDIS_URL` for receipt jobs
+- **Receipt images:** local disk in development; S3-compatible object
+  storage in deployed multi-process environments (`S3_BUCKET` and the
+  endpoint/key variables supplied by the platform)
 - **AI:** self-hosted Qwen 2.5 14B via Ollama on the GPU VM (`GPU_HOST`, ephemeral IP — see `.env.example`)
 - **OCR:** Baidu 通用票据识别 (receipt recognition)
 

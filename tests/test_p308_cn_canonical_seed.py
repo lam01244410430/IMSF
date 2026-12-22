@@ -255,12 +255,12 @@ def _canonical_name(engine, ingredient_id):
 
 # --- migration gate ----------------------------------------------------------
 
-def test_migration_0015_is_head(test_db):
+def test_migration_0016_is_head(test_db):
     with test_db.connect() as conn:
         version = conn.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0015"
+    assert version == "0016"
     with test_db.connect() as conn:
         read_at = conn.execute(
             text("SELECT 1 FROM information_schema.columns"
