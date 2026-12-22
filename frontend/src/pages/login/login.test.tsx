@@ -45,4 +45,49 @@ describe('Login page', () => {
     expect(await screen.findByText('请在微信中打开小程序登录')).toBeTruthy()
     expect(taroMock.switchTab).not.toHaveBeenCalled()
   })
+
+  it('WeChat account without household creates one before entering upload', async () => {
+    vi.mocked(taroMock.login).mockResolvedValue({ code: 'code-1' })
+    vi.mocked(taroMock.request)
+      .mockResolvedValueOnce({
+        statusCode: 200,
+        data: {
+          access_token: 'access-1',
+          refresh_token: 'refresh-1',
+          user: { id: 'u-1', wechat_openid: 'o-1' },
+          households: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        statusCode: 201,
+        data: {
+          id: 'hh-new',
+          name: '我们家',
+          default_currency: 'CNY',
+          timezone: 'Asia/Shanghai',
+          locale: 'zh-CN',
+          created_at: null,
+          role: 'owner',
+        },
+      })
+
+    render(<Login />)
+    fireEvent.click(screen.getByRole('button', { name: '微信登录' }))
+    const createButton = await screen.findByRole('button', { name: '创建家庭账本' })
+    expect(createButton).toBeTruthy()
+    expect(taroMock.switchTab).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('家庭账本名称'), { target: { value: '  我们家  ' } })
+    fireEvent.click(createButton)
+
+    await waitFor(() => {
+      expect(taroMock.switchTab).toHaveBeenCalledWith({ url: '/pages/upload/index' })
+    })
+    expect(taroMock.request).toHaveBeenLastCalledWith(expect.objectContaining({
+      url: expect.stringContaining('/households'),
+      method: 'POST',
+      data: { name: '我们家' },
+    }))
+    expect(useSessionStore.getState().currentHouseholdId).toBe('hh-new')
+  })
 })
