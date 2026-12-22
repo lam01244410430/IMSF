@@ -34,8 +34,13 @@ never crashes the worker: every per-job exception is caught, logged,
 and the receipt is marked failed (or requeued while attempts remain).
 Retry jobs are put back on Redis before the backoff sleep so a worker
 crash during backoff cannot strand the receipt in ``processing`` (the
-single worker cannot pop the retry until the sleep ends). OCR/object-store
-failures keep that bounded retry policy. Structuring failures are different:
+single worker cannot pop the retry until the sleep ends). As a final
+backstop, the worker periodically scans for pending/processing receipts
+whose ``processing_started_at`` is older than
+``RECEIPT_RECOVERY_STALE_SECONDS`` (default 900) and requeues at most
+``RECEIPT_RECOVERY_BATCH_SIZE`` (default 20) per scan; a separate
+``recovery_enqueued_at`` column rate-limits recovery copies. OCR/object-store
+failures keep the bounded retry policy. Structuring failures are different:
 once OCR text has been persisted, a Qwen/heuristic parse failure moves the
 receipt to terminal ``needs_review`` without inventory or a ledger transaction,
 so the raw sample is preserved instead of being retried uselessly. On a
@@ -54,6 +59,7 @@ import traceback
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import redis as redis_lib
@@ -96,6 +102,94 @@ log = logging.getLogger("imsf-worker")
 MAX_ATTEMPTS = 3
 BACKOFF_SECONDS = [5, 30, 120]  # §6.5
 SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _storage_dir() -> Path:
+    return Path(os.environ.get("RECEIPT_STORAGE_DIR", "/var/lib/imsf/receipts"))
+
+
+def _local_image_reference(household_id, receipt_id):
+    candidates = sorted((_storage_dir() / str(household_id)).glob(
+        f"{receipt_id}.*"))
+    if not candidates:
+        return None
+    return {"image_path": str(candidates[0])}
+
+
+def recover_stale_receipts(stale_seconds: int | None = None,
+                           limit: int | None = None,
+                           redis_client=None) -> int:
+    """Requeue pending/processing receipts whose job may have been lost.
+
+    Redis is the queue, PostgreSQL is the user-visible state. If Redis loses
+    a job (flush, failover, or a worker crash after claiming it), a receipt
+    would otherwise remain pending/processing forever. This scan is bounded:
+    ``recovery_enqueued_at`` rate-limits recovery copies, so repeated scans
+    cannot flood the queue. The worker refreshes ``processing_started_at``
+    when it claims a job, so the age measures the current attempt rather
+    than queue wait once processing starts. Recovery copies are safe under
+    the single-worker model: they only claim still-pending/processing rows
+    and skip once the original job reaches a terminal state.
+    """
+    if stale_seconds is None:
+        stale_seconds = _positive_int_env("RECEIPT_RECOVERY_STALE_SECONDS", 900)
+    if limit is None:
+        limit = _positive_int_env("RECEIPT_RECOVERY_BATCH_SIZE", 20)
+    if redis_client is None:
+        redis_client = get_redis()
+    engine = get_engine()
+    with engine.begin() as conn:
+        rows = conn.execute(
+            text("UPDATE receipts SET recovery_enqueued_at=now()"
+                 " WHERE id IN ("
+                 " SELECT id FROM receipts"
+                 " WHERE status IN ('pending', 'processing')"
+                 " AND COALESCE(processing_started_at, created_at) <"
+                 " now() - make_interval(secs => :stale)"
+                 " AND (recovery_enqueued_at IS NULL OR"
+                 " recovery_enqueued_at < now() - make_interval(secs => :stale))"
+                 " ORDER BY COALESCE(processing_started_at, created_at)"
+                 " LIMIT :limit)"
+                 " RETURNING id, household_id, image_object_key"),
+            {"stale": stale_seconds, "limit": limit},
+        ).all()
+    enqueued = 0
+    for receipt_id, household_id, object_key in rows:
+        if object_key:
+            image_ref = {"image_object_key": object_key}
+        else:
+            image_ref = _local_image_reference(household_id, receipt_id)
+        if image_ref is None:
+            log.warning("recovery receipt=%s skipped: image file missing",
+                        receipt_id)
+            continue
+        job = {
+            "receipt_id": str(receipt_id),
+            "household_id": str(household_id),
+            "attempts": 0,
+            "recovery": True,
+            "stale_recovery": True,
+            **image_ref,
+        }
+        try:
+            redis_client.rpush(QUEUE_KEY, json.dumps(job))
+        except Exception as exc:  # noqa: BLE001 — retry on a later scan
+            log.warning("recovery receipt=%s enqueue failed: %s",
+                        receipt_id, exc)
+            continue
+        enqueued += 1
+        log.warning("recovery receipt=%s requeued stale %s job",
+                    receipt_id, "object" if object_key else "local")
+    return enqueued
+
 
 class OcrProviderError(RuntimeError):
     """The configured OCR provider call failed transiently."""
@@ -298,6 +392,12 @@ def process_job(job: dict) -> str:
         recovery = bool(job.get("recovery"))
         if attempts > 0:
             allowed = ("pending", "failed", "processing")
+        elif recovery and job.get("stale_recovery"):
+            # Periodic recovery may resurrect a receipt whose worker died
+            # after the pending -> processing claim. Terminal rows are still
+            # never restarted; duplicates made while a slow original is alive
+            # queue behind it and skip after it finishes.
+            allowed = ("pending", "processing")
         elif recovery:
             # Idempotent-upload recovery may duplicate a job that is already
             # queued. It must resurrect only a still-pending receipt; once the
@@ -308,7 +408,9 @@ def process_job(job: dict) -> str:
             allowed = ("pending", "failed")
         with engine.begin() as conn:
             stmt = text(
-                "UPDATE receipts SET status='processing', updated_at=now()"
+                "UPDATE receipts SET status='processing',"
+                " processing_started_at=now(), recovery_enqueued_at=NULL,"
+                " updated_at=now()"
                 " WHERE id=:rid AND status IN :allowed"
             ).bindparams(bindparam("allowed", expanding=True))
             updated = conn.execute(
@@ -562,9 +664,21 @@ def process_job(job: dict) -> str:
 
 def run_worker() -> None:
     redis_client = get_redis()
+    scan_seconds = _positive_int_env("RECEIPT_RECOVERY_SCAN_SECONDS", 60)
+    last_recovery_scan = 0.0
     log.info("worker started, listening on %s (provider=%s)",
              QUEUE_KEY, os.environ.get("OCR_PROVIDER", "baidu"))
     while True:
+        now = time.monotonic()
+        if now - last_recovery_scan >= scan_seconds:
+            last_recovery_scan = now
+            try:
+                recovered = recover_stale_receipts(redis_client=redis_client)
+                if recovered:
+                    log.warning("recovery scan requeued %d stale receipt job(s)",
+                                recovered)
+            except Exception as exc:  # noqa: BLE001 — never kill the worker
+                log.error("receipt recovery scan failed: %s", exc)
         try:
             item = redis_client.blpop(QUEUE_KEY, timeout=5)
         except RedisTimeoutError:

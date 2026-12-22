@@ -517,7 +517,8 @@ def reprocess_receipt(receipt_id: uuid.UUID,
     with engine.begin() as conn:
         row = conn.execute(
             text("SELECT household_id, status, ocr_raw_text, error_message,"
-                 " processed_at, processing_started_at, image_object_key"
+                 " processed_at, processing_started_at, image_object_key,"
+                 " recovery_enqueued_at"
                  " FROM receipts WHERE id=:rid FOR UPDATE"),
             {"rid": receipt_id},
         ).first()
@@ -575,7 +576,8 @@ def reprocess_receipt(receipt_id: uuid.UUID,
             text("UPDATE receipts SET status='pending',"
                  " error_message=NULL,"
                  " processed_at=NULL, processing_started_at=now(),"
-                 " updated_at=now() WHERE id=:rid"),
+                 " recovery_enqueued_at=NULL, updated_at=now()"
+                 " WHERE id=:rid"),
             {"rid": receipt_id},
         )
         household_id = row[0]
@@ -596,10 +598,13 @@ def reprocess_receipt(receipt_id: uuid.UUID,
                 text("UPDATE receipts SET status=:status,"
                      " ocr_raw_text=:ocr, error_message=:error,"
                      " processed_at=:processed,"
-                     " processing_started_at=:started, updated_at=now()"
+                     " processing_started_at=:started,"
+                     " recovery_enqueued_at=:recovery_enqueued,"
+                     " updated_at=now()"
                      " WHERE id=:rid AND status='pending'"),
                 {"status": row[1], "ocr": row[2], "error": row[3],
-                 "processed": row[4], "started": row[5], "rid": receipt_id},
+                 "processed": row[4], "started": row[5],
+                 "recovery_enqueued": row[7], "rid": receipt_id},
             )
         raise HTTPException(
             status_code=503,
