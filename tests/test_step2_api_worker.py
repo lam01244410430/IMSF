@@ -799,6 +799,167 @@ def _pop_receipt_job(expected_receipt_id: str):
     raise AssertionError("no matching job on imsf:receipt-jobs after upload")
 
 
+class RecoveryCaptureRedis:
+    def __init__(self):
+        self.jobs = []
+
+    def rpush(self, key, payload):
+        self.jobs.append((key, json.loads(payload)))
+        return 1
+
+
+def test_stale_recovery_scan_requeues_lost_pending_job_once(db_engine):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    _pop_receipt_job(rid)  # simulate Redis losing the initial queued job
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET processing_started_at="
+                 " now() - interval '11 minutes' WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+
+    capture = RecoveryCaptureRedis()
+    assert worker_main.recover_stale_receipts(
+        stale_seconds=600, limit=10, redis_client=capture) == 1
+    assert len(capture.jobs) == 1
+    key, job = capture.jobs[0]
+    assert key == "imsf:receipt-jobs"
+    assert job["receipt_id"] == rid
+    assert job["household_id"] == hid
+    assert job["attempts"] == 0
+    assert job["recovery"] is True
+    assert job["stale_recovery"] is True
+    assert Path(job["image_path"]).exists()
+
+    # recovery_enqueued_at is the scan marker: a repeated scan must not
+    # flood Redis with copies of the same possibly-queued job.
+    assert worker_main.recover_stale_receipts(
+        stale_seconds=600, limit=10, redis_client=capture) == 0
+    assert len(capture.jobs) == 1
+    with db_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT recovery_enqueued_at IS NOT NULL"
+                 " FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one() is True
+
+
+def test_stale_recovery_scan_ignores_fresh_and_terminal_receipts(db_engine):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    _pop_receipt_job(rid)
+    capture = RecoveryCaptureRedis()
+    assert worker_main.recover_stale_receipts(
+        stale_seconds=600, limit=10, redis_client=capture) == 0
+
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET status='failed',"
+                 " processing_started_at=now() - interval '1 hour'"
+                 " WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+    assert worker_main.recover_stale_receipts(
+        stale_seconds=600, limit=10, redis_client=capture) == 0
+    assert capture.jobs == []
+
+
+def test_stale_recovery_scan_uses_durable_object_key(db_engine):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    _pop_receipt_job(rid)
+    object_key = f"receipts/{hid}/{rid}.png"
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET image_object_key=:key,"
+                 " processing_started_at=now() - interval '16 minutes'"
+                 " WHERE id=:rid"),
+            {"key": object_key, "rid": uuid.UUID(rid)},
+        )
+
+    capture = RecoveryCaptureRedis()
+    assert worker_main.recover_stale_receipts(
+        stale_seconds=900, limit=10, redis_client=capture) == 1
+    job = capture.jobs[0][1]
+    assert job["image_object_key"] == object_key
+    assert "image_path" not in job
+    assert job["stale_recovery"] is True
+
+
+def test_stale_recovery_job_can_claim_stuck_processing_receipt(
+        db_engine, monkeypatch):
+    import worker.main as worker_main
+
+    monkeypatch.setenv("OCR_PROVIDER", "mock")
+    monkeypatch.setattr(worker_main, "parse_receipt_text",
+                        lambda *a, **k: json.loads(json.dumps(CANNED_PARSED)))
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    _pop_receipt_job(rid)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET status='processing',"
+                 " processing_started_at=now() - interval '11 minutes'"
+                 " WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+
+    capture = RecoveryCaptureRedis()
+    assert worker_main.recover_stale_receipts(
+        stale_seconds=600, limit=10, redis_client=capture) == 1
+    job = capture.jobs[0][1]
+    assert job["stale_recovery"] is True
+    assert worker_main.process_job(job) == "completed"
+    detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["status"] == "completed"
+    assert detail.json()["inventory_created"] == 4
+    with db_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT recovery_enqueued_at FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one() is None
+
+
+def test_upload_recovery_job_still_does_not_claim_processing_receipt(
+        db_engine, monkeypatch):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+    job["recovery"] = True  # idempotent-upload recovery, not stale recovery
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET status='processing' WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+
+    def forbidden_ocr(_image_bytes):
+        raise AssertionError(
+            "upload recovery must not duplicate active processing")
+
+    monkeypatch.setattr(worker_main, "run_ocr", forbidden_ocr)
+    assert worker_main.process_job(job) == "processing"
+
+
 def test_transient_ocr_failure_retries_bounded_and_preserves_receipt(db_engine, monkeypatch):
     import worker.main as worker_main
     from app.receipt_errors import OCR_UNAVAILABLE_MESSAGE
