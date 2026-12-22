@@ -403,8 +403,8 @@ def test_wechat_login_still_present_503(monkeypatch):
 
 # NOTE (Phase 3 blog): this gate tracks alembic HEAD, not a fixed
 # revision -- it was "0008" until migration 0010 landed;
-# 0016 (receipt image object key) is the new head.
-def test_migration_0016_gate(test_db):
+# 0017 (durable receipt idempotency) is the new head.
+def test_migration_0017_gate(test_db):
     from alembic import command
     from alembic.config import Config
 
@@ -421,7 +421,7 @@ def test_migration_0016_gate(test_db):
         engine.dispose()
         return rev
 
-    assert current() == "0016"
+    assert current() == "0017"
     command.downgrade(cfg, "base")
     assert current() is None
     engine = sa.create_engine(_test_url())
@@ -446,7 +446,7 @@ def test_migration_0016_gate(test_db):
     finally:
         r.delete("login_lock:migration-import@example.com",
                  "register_rl:migration-import-ip")
-    assert current() == "0016"
+    assert current() == "0017"
     engine = sa.create_engine(_test_url())
     with engine.connect() as conn:
         copied = conn.execute(

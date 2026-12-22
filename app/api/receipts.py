@@ -5,7 +5,9 @@
   durable object storage when configured, otherwise to
   /var/lib/imsf/receipts/{household_id}/{receipt_id}.{ext} (dirs
   0755), pushes a job to Redis, returns 202 {id, status: "pending"}.
-  Supports Idempotency-Key (Redis, 24h TTL). total_amount is NOT taken
+  Supports Idempotency-Key for 24h; Redis is the fast path while the
+  receipt row's hashed key and partial unique index atomically prevent
+  concurrent duplicates when Redis is unavailable or evicted. total_amount is NOT taken
   from the client (§5.2) — the row is inserted with 0.00 and the worker
   fills the real total from OCR+Qwen. If the initial queue enqueue fails,
   the receipt and image are kept and the row is instead returned/marked
@@ -36,6 +38,7 @@
   runs in ONE database transaction.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -48,7 +51,9 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from redis.exceptions import RedisError
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from app.auth import Identity, require_auth, require_household_member, require_receipt_household
@@ -104,6 +109,10 @@ def _storage_dir() -> Path:
     return Path(os.environ.get("RECEIPT_STORAGE_DIR", "/var/lib/imsf/receipts"))
 
 
+def _idempotency_key_hash(client_key: str) -> str:
+    return hashlib.sha256(client_key.encode("utf-8")).hexdigest()
+
+
 def _receipt_row(row) -> dict:
     return {
         "id": str(row[0]), "household_id": str(row[1]),
@@ -124,6 +133,45 @@ _RECEIPT_COLS = ("id, household_id, uploaded_by_user_id, image_url,"
                  " store_name, purchased_at, total_amount, currency,"
                  " status, ocr_raw_text, error_message, processed_at,"
                  " created_at, updated_at, processing_started_at")
+_RECEIPT_IDEMPOTENCY_COLS = _RECEIPT_COLS + ", image_object_key"
+
+
+def _receipt_image_reference(household_id, receipt_id, object_key):
+    if object_key:
+        return {"image_object_key": object_key}
+    candidates = sorted((_storage_dir() / str(household_id)).glob(
+        f"{receipt_id}.*"))
+    if not candidates:
+        return None
+    return {"image_path": str(candidates[0])}
+
+
+def _existing_receipt_response(row, redis_client) -> dict:
+    """Return an idempotent retry, recovering a receipt whose job was lost.
+
+    A retry cannot distinguish a lost initial ``rpush`` from a job that is
+    merely waiting. Recovery copies are safe to duplicate because the worker
+    claims them only while the receipt is still pending; they skip once the
+    original starts or reaches a terminal state.
+    """
+    if row[8] == "pending":
+        image_ref = _receipt_image_reference(row[1], row[0], row[15])
+        if image_ref is None:
+            log.warning("receipt=%s idempotent retry cannot find image",
+                        row[0])
+        else:
+            try:
+                redis_client.rpush(QUEUE_KEY, json.dumps({
+                    "receipt_id": str(row[0]),
+                    "household_id": str(row[1]),
+                    "attempts": 0,
+                    "recovery": True,
+                    **image_ref,
+                }))
+            except Exception as exc:  # noqa: BLE001 — best-effort recovery
+                log.warning("receipt=%s idempotent retry requeue failed: %s",
+                            row[0], exc)
+    return {"id": str(row[0]), "status": row[8]}
 
 
 class ConfirmLine(BaseModel):
@@ -194,24 +242,55 @@ async def upload_receipt(
     if not content:
         raise HTTPException(status_code=400, detail="Empty image")
 
-    # Idempotency: same key + household within 24h -> same receipt.
+    # Idempotency: same key + household within 24h -> same receipt. Redis is
+    # the fast path; the database hash + unique index is the atomic authority
+    # when concurrent retries pass the Redis check together.
     idem_key = request.headers.get("Idempotency-Key")
     redis_client = get_redis()
     idem_redis_key = None
+    idem_hash = None
+    engine = get_engine()
     if idem_key:
         idem_redis_key = f"{IDEMPOTENCY_PREFIX}{household_id}:{idem_key}"
-        existing = redis_client.get(idem_redis_key)
+        idem_hash = _idempotency_key_hash(idem_key)
+        try:
+            existing = redis_client.get(idem_redis_key)
+        except RedisError as exc:
+            # The database copy below is authoritative enough to serve the
+            # retry; Redis being down must not turn it into a 500.
+            log.warning("receipt idempotency redis lookup failed: %s", exc)
+            existing = None
         if existing:
-            engine = get_engine()
             with engine.connect() as conn:
                 row = conn.execute(
-                    text(f"SELECT {_RECEIPT_COLS} FROM receipts WHERE id=:rid"),
+                    text(f"SELECT {_RECEIPT_IDEMPOTENCY_COLS} FROM receipts"
+                         " WHERE id=:rid"
+                         " AND created_at > now() - interval '24 hours'"),
                     {"rid": uuid.UUID(existing)},
                 ).first()
             if row:
-                return {"id": str(row[0]), "status": row[8]}
+                return _existing_receipt_response(row, redis_client)
+        with engine.connect() as conn:
+            row = conn.execute(
+                text(f"SELECT {_RECEIPT_IDEMPOTENCY_COLS} FROM receipts"
+                     " WHERE household_id=:h"
+                     " AND idempotency_key_hash=:hash"
+                     " AND created_at > now() - interval '24 hours'"),
+                {"h": household_id, "hash": idem_hash},
+            ).first()
+        if row:
+            return _existing_receipt_response(row, redis_client)
+        # Expire old metadata before writing the new image so normal reuse
+        # after 24h does not depend on the unique-violation recovery path.
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE receipts SET idempotency_key_hash=NULL"
+                     " WHERE household_id=:h"
+                     " AND idempotency_key_hash=:hash"
+                     " AND created_at <= now() - interval '24 hours'"),
+                {"h": household_id, "hash": idem_hash},
+            )
 
-    engine = get_engine()
     with engine.connect() as conn:
         currency = conn.execute(
             text("SELECT default_currency FROM households WHERE id=:h"),
@@ -250,19 +329,61 @@ async def upload_receipt(
                 detail="收据图片存储服务暂时不可用，请稍后再试。") from exc
         image_path = str(dest)
 
-    with engine.begin() as conn:
-        conn.execute(
-            text("INSERT INTO receipts (id, household_id,"
-                 " uploaded_by_user_id, image_url, image_object_key,"
-                 " store_name, purchased_at,"
-                 " total_amount, currency, status, processing_started_at)"
-                 " VALUES (:id, :h, :u, :url, :object_key, :store, :purchased,"
-                 " 0, :cur, 'pending', now())"),
-            {"id": receipt_id, "h": household_id, "u": ident.user_id,
-             "url": f"/api/v2/receipts/{receipt_id}/image",
-             "object_key": object_key,
-             "store": store_name, "purchased": purchased_dt, "cur": currency},
-        )
+    insert_params = {
+        "id": receipt_id, "h": household_id, "u": ident.user_id,
+        "url": f"/api/v2/receipts/{receipt_id}/image",
+        "object_key": object_key, "idem_hash": idem_hash,
+        "store": store_name, "purchased": purchased_dt,
+        "cur": currency,
+    }
+    for attempt in range(2):
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("INSERT INTO receipts (id, household_id,"
+                         " uploaded_by_user_id, image_url, image_object_key,"
+                         " idempotency_key_hash, store_name, purchased_at,"
+                         " total_amount, currency, status,"
+                         " processing_started_at)"
+                         " VALUES (:id, :h, :u, :url, :object_key, :idem_hash,"
+                         " :store, :purchased, 0, :cur, 'pending', now())"),
+                    insert_params,
+                )
+            break
+        except IntegrityError as exc:
+            diag = getattr(exc.orig, "diag", None)
+            constraint = getattr(diag, "constraint_name", None)
+            if (constraint != "ux_receipts_household_idempotency"
+                    or not idem_hash):
+                raise
+            # A concurrent request won the unique insert race. Return the
+            # same fresh receipt instead of creating a duplicate row or
+            # queueing a second OCR job. Any object written by this losing
+            # request is unreferenced; object storage has no transaction
+            # joining it to the database insert.
+            with engine.connect() as conn:
+                row = conn.execute(
+                    text(f"SELECT {_RECEIPT_IDEMPOTENCY_COLS} FROM receipts"
+                         " WHERE household_id=:h"
+                         " AND idempotency_key_hash=:hash"
+                         " AND created_at > now() - interval '24 hours'"),
+                    {"h": household_id, "hash": idem_hash},
+                ).first()
+            if row:
+                return _existing_receipt_response(row, redis_client)
+            if attempt == 1:
+                raise
+            # Lazy expiry: the hash remains on the old receipt until the key
+            # is genuinely reused. Clearing only the expired metadata keeps
+            # the receipt itself intact and lets the new insert retry once.
+            with engine.begin() as conn:
+                conn.execute(
+                    text("UPDATE receipts SET idempotency_key_hash=NULL"
+                         " WHERE household_id=:h"
+                         " AND idempotency_key_hash=:hash"
+                         " AND created_at <= now() - interval '24 hours'"),
+                    {"h": household_id, "hash": idem_hash},
+                )
     if idem_redis_key:
         try:
             redis_client.set(idem_redis_key, str(receipt_id),

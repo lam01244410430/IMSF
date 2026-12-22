@@ -218,6 +218,181 @@ def test_idempotency(db_engine):
     assert n == 1
 
 
+def test_idempotency_falls_back_to_database_when_redis_mapping_is_lost(
+        db_engine):
+    from app.db import IDEMPOTENCY_PREFIX, get_redis
+
+    hid = mk_household()
+    key = f"test-{uuid.uuid4()}"
+    r1 = upload_fixture(hid, idem_key=key)
+    assert r1.status_code == 202, r1.text
+    rid = r1.json()["id"]
+    get_redis().delete(f"{IDEMPOTENCY_PREFIX}{hid}:{key}")
+
+    r2 = upload_fixture(hid, idem_key=key)
+    assert r2.status_code == 202, r2.text
+    assert r2.json()["id"] == rid
+    with db_engine.connect() as conn:
+        n = conn.execute(
+            text("SELECT count(*) FROM receipts WHERE household_id=:h"),
+            {"h": uuid.UUID(hid)},
+        ).scalar_one()
+    assert n == 1
+
+
+def test_idempotency_retry_requeues_pending_receipt_when_initial_job_is_lost(
+        db_engine):
+    hid = mk_household()
+    key = f"test-{uuid.uuid4()}"
+    r1 = upload_fixture(hid, idem_key=key)
+    assert r1.status_code == 202, r1.text
+    rid = r1.json()["id"]
+    original = _pop_receipt_job(rid)
+    assert original["receipt_id"] == rid
+
+    r2 = upload_fixture(hid, idem_key=key)
+    assert r2.status_code == 202, r2.text
+    assert r2.json()["id"] == rid
+    assert r2.json()["status"] == "pending"
+    replacement = _pop_receipt_job(rid)
+    assert replacement["receipt_id"] == rid
+    assert replacement["household_id"] == hid
+    assert replacement["attempts"] == 0
+    assert replacement["recovery"] is True
+    assert "image_path" in replacement or "image_object_key" in replacement
+
+
+def test_idempotency_database_fallback_works_when_redis_is_unavailable(
+        db_engine, monkeypatch):
+    import redis.exceptions
+    import app.api.receipts as receipts_api
+
+    class UnavailableRedis:
+        def get(self, *args, **kwargs):
+            raise redis.exceptions.ConnectionError("redis unavailable")
+
+        def set(self, *args, **kwargs):
+            raise redis.exceptions.ConnectionError("redis unavailable")
+
+        def rpush(self, *args, **kwargs):
+            raise redis.exceptions.ConnectionError("redis unavailable")
+
+    hid = mk_household()
+    key = f"test-{uuid.uuid4()}"
+    r1 = upload_fixture(hid, idem_key=key)
+    assert r1.status_code == 202, r1.text
+    rid = r1.json()["id"]
+    _pop_receipt_job(rid)
+    monkeypatch.setattr(receipts_api, "get_redis", lambda: UnavailableRedis())
+
+    r2 = upload_fixture(hid, idem_key=key)
+    assert r2.status_code == 202, r2.text
+    assert r2.json()["id"] == rid
+
+
+def test_idempotency_key_can_be_reused_after_24_hours(db_engine):
+    from app.db import IDEMPOTENCY_PREFIX, get_redis
+
+    hid = mk_household()
+    key = f"test-{uuid.uuid4()}"
+    r1 = upload_fixture(hid, idem_key=key)
+    assert r1.status_code == 202, r1.text
+    rid1 = r1.json()["id"]
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET created_at=now() - interval '25 hours'"
+                 " WHERE id=:rid"),
+            {"rid": uuid.UUID(rid1)},
+        )
+    get_redis().delete(f"{IDEMPOTENCY_PREFIX}{hid}:{key}")
+
+    r2 = upload_fixture(hid, idem_key=key)
+    assert r2.status_code == 202, r2.text
+    rid2 = r2.json()["id"]
+    assert rid2 != rid1
+    with db_engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT id, idempotency_key_hash FROM receipts"
+                 " WHERE household_id=:h ORDER BY created_at"),
+            {"h": uuid.UUID(hid)},
+        ).all()
+    assert len(rows) == 2
+    assert rows[0][0] == uuid.UUID(rid1)
+    assert rows[0][1] is None
+    assert rows[1][0] == uuid.UUID(rid2)
+    assert rows[1][1] is not None
+
+
+def test_migration_0017_imports_legacy_redis_idempotency_key(db_engine):
+    import hashlib
+
+    from alembic import command
+    from alembic.config import Config
+
+    from app.api.receipts import _idempotency_key_hash
+    from app.db import IDEMPOTENCY_PREFIX, get_redis
+
+    hid = mk_household()
+    key = f"legacy-{uuid.uuid4()}"
+    r = upload_fixture(hid, idem_key=key)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    redis_key = f"{IDEMPOTENCY_PREFIX}{hid}:{key}"
+    get_redis().set(redis_key, rid, ex=3600)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET idempotency_key_hash=NULL"
+                 " WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+
+    cfg = Config(str(REPO_ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(REPO_ROOT / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", _test_url())
+    try:
+        command.downgrade(cfg, "0016")
+        command.upgrade(cfg, "head")
+    finally:
+        get_redis().delete(redis_key)
+
+    with db_engine.connect() as conn:
+        copied = conn.execute(
+            text("SELECT idempotency_key_hash FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one()
+    assert copied == hashlib.sha256(key.encode("utf-8")).hexdigest()
+    assert copied == _idempotency_key_hash(key)
+
+
+def test_receipt_idempotency_hash_is_unique(db_engine):
+    from sqlalchemy.exc import IntegrityError
+
+    hid = mk_household()
+    key = f"test-{uuid.uuid4()}"
+    r = upload_fixture(hid, idem_key=key)
+    assert r.status_code == 202, r.text
+    with db_engine.connect() as conn:
+        key_hash = conn.execute(
+            text("SELECT idempotency_key_hash FROM receipts"
+                 " WHERE household_id=:h"),
+            {"h": uuid.UUID(hid)},
+        ).scalar_one()
+    assert key_hash
+
+    with pytest.raises(IntegrityError) as errinfo:
+        with db_engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO receipts (id, household_id, image_url,"
+                     " image_object_key, idempotency_key_hash, total_amount,"
+                     " currency, status)"
+                     " VALUES (:id, :h, '/api/v2/receipts/x/image', NULL,"
+                     " :hash, 0, 'CNY', 'pending')"),
+                {"id": uuid.uuid4(), "h": uuid.UUID(hid), "hash": key_hash},
+            )
+    assert errinfo.value.orig.diag.constraint_name == (
+        "ux_receipts_household_idempotency")
+
+
 def test_upload_queue_failure_marks_failed_without_losing_receipt(db_engine, monkeypatch):
     import app.api.receipts as receipts_api
     from app.receipt_errors import OCR_QUEUE_UNAVAILABLE_MESSAGE
@@ -677,6 +852,61 @@ def test_transient_ocr_failure_retries_bounded_and_preserves_receipt(db_engine, 
     assert detail["processed_at"] is not None
     assert detail["ocr_raw_text"] is None
     assert detail["lines"] == []
+
+
+def test_recovery_job_does_not_restart_terminal_failed_receipt(
+        db_engine, monkeypatch):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+    job["recovery"] = True
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET status='failed' WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+
+    calls = []
+
+    def forbidden_ocr(_image_bytes):
+        calls.append(1)
+        raise AssertionError("recovery job must skip terminal failed receipt")
+
+    monkeypatch.setattr(worker_main, "run_ocr", forbidden_ocr)
+    assert worker_main.process_job(job) == "failed"
+    assert calls == []
+
+
+def test_recovery_job_skips_completed_receipt_before_reading_image(
+        db_engine):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+    job["recovery"] = True
+    job["image_path"] = "/tmp/imsf-receipts/definitely-missing.png"
+    job.pop("image_object_key", None)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET status='completed' WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+
+    assert worker_main.process_job(job) == "completed"
+    with db_engine.connect() as conn:
+        status, error = conn.execute(
+            text("SELECT status, error_message FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).first()
+    assert status == "completed"
+    assert error is None
 
 
 def test_malformed_ocr_response_is_retried_as_provider_failure(db_engine, monkeypatch):

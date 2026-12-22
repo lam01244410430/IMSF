@@ -254,26 +254,8 @@ def process_job(job: dict) -> str:
         return "failed"
 
     try:
-        if not receipt_id or not (image_path or image_object_key):
-            raise ValueError(f"job missing receipt_id/image reference: {job!r}")
-        if image_object_key:
-            try:
-                image_bytes = read_object_image(image_object_key)
-            except ReceiptImageNotFoundError as exc:
-                raise ReceiptImageUnavailableError(
-                    f"receipt image object {image_object_key} not found") from exc
-            except ReceiptImageStoreError as exc:
-                raise ReceiptImageStoreReadError(
-                    f"cannot read receipt image object {image_object_key}:"
-                    f" {exc}") from exc
-        else:
-            try:
-                with open(image_path, "rb") as fh:
-                    image_bytes = fh.read()
-            except OSError as exc:
-                raise ReceiptImageUnavailableError(
-                    f"cannot read receipt image {image_path}: {exc}") from exc
-
+        if not receipt_id:
+            raise ValueError(f"job missing receipt_id: {job!r}")
         # Step 1: pending -> processing. A requeued job (attempts > 0)
         # still shows 'processing' from its previous attempt, so it
         # must be accepted too — otherwise a retry would be skipped
@@ -281,8 +263,17 @@ def process_job(job: dict) -> str:
         # Step 3 gates: receipts (b)/(c) hit the 120s Qwen timeout
         # once, were requeued, and their retries would have skipped).
         # Single worker + BLPOP means no concurrent double-processing.
-        allowed = ("pending", "failed", "processing") if attempts > 0 \
-            else ("pending", "failed")
+        recovery = bool(job.get("recovery"))
+        if attempts > 0:
+            allowed = ("pending", "failed", "processing")
+        elif recovery:
+            # Idempotent-upload recovery may duplicate a job that is already
+            # queued. It must resurrect only a still-pending receipt; once the
+            # original job reaches a terminal failure, the bounded retry
+            # policy is final unless the user explicitly reprocesses.
+            allowed = ("pending",)
+        else:
+            allowed = ("pending", "failed")
         with engine.begin() as conn:
             stmt = text(
                 "UPDATE receipts SET status='processing', updated_at=now()"
@@ -300,6 +291,26 @@ def process_job(job: dict) -> str:
                 log.info("job receipt=%s skipped (status=%s)",
                          receipt_id, row[0] if row else "missing")
                 return row[0] if row else "failed"
+
+        if not (image_path or image_object_key):
+            raise ValueError(f"job missing image reference: {job!r}")
+        if image_object_key:
+            try:
+                image_bytes = read_object_image(image_object_key)
+            except ReceiptImageNotFoundError as exc:
+                raise ReceiptImageUnavailableError(
+                    f"receipt image object {image_object_key} not found") from exc
+            except ReceiptImageStoreError as exc:
+                raise ReceiptImageStoreReadError(
+                    f"cannot read receipt image object {image_object_key}:"
+                    f" {exc}") from exc
+        else:
+            try:
+                with open(image_path, "rb") as fh:
+                    image_bytes = fh.read()
+            except OSError as exc:
+                raise ReceiptImageUnavailableError(
+                    f"cannot read receipt image {image_path}: {exc}") from exc
 
         # Step 2: OCR (provider from env OCR_PROVIDER). Provider/network
         # failures are retryable; an empty transcription is treated as an
