@@ -45,6 +45,11 @@ Nothing here is a guess: every item was read from the live host or the code.
   over SSH. There is no HTTP reset flow.
 - **Two separate user rows:** a person with both a WeChat account and an
   email account has **two separate rows in `users`** in v1 (no linking).
+- **Rate limiting/lockout:** from migration 0015, PostgreSQL table
+  `auth_rate_limits` stores the registration throttles and login lockouts.
+  Redis is not required for email auth, though it is still required for the
+  receipt queue. If the database store is unavailable, auth fails closed
+  with controlled 503 `Authentication service temporarily unavailable`.
 - **Email validation, verified from code (2026-11-22):** the endpoints use
   pydantic `EmailStr` (`app/api/auth.py`) with `email-validator==2.4.0`
   (`requirements.txt`); no `check_deliverability` is configured anywhere,

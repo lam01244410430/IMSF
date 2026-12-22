@@ -9,11 +9,11 @@ re-hash when needs_rehash), the 0006 migration gate on the disposable
 DB, and WeChat login still present (503 path, no regression).
 
 Runs against the disposable ``imsf_test`` database (same pattern as
-the Step 2/3/4 test files) so the dev DB is never touched. Redis keys
-for the rate limit / lockout are cleared before every test so tests
-are independent; where a test needs to simulate time passing it
-deletes the 60s ``login_rl`` flag or the lock key directly (equivalent
-to the TTL expiring).
+the Step 2/3/4 test files) so the dev DB is never touched. PostgreSQL
+rows for the rate limit / lockout are cleared before every test so tests
+are independent; where a test needs to simulate time passing it deletes
+the 60s ``login_rl`` row or the lock row directly (equivalent to the TTL
+expiring).
 """
 
 import os
@@ -47,13 +47,14 @@ os.environ["DATABASE_URL"] = _test_url()
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.db import get_redis  # noqa: E402
+from app.db import get_engine, get_redis  # noqa: E402
 from app.main import app  # noqa: E402
 
 client = TestClient(app)
 
 TRUNCATE_SQL = (
-    "TRUNCATE transactions, shopping_lists, shopping_list_items,"
+    "TRUNCATE auth_rate_limits, transactions, shopping_lists, "
+    "shopping_list_items,"
     " notifications, equipment_maintenance_logs,"
     " knowledge_documents, inventory_items, receipt_lines,"
     " receipts, equipments, community_recipes, recipe_ingredients,"
@@ -61,17 +62,9 @@ TRUNCATE_SQL = (
     " RESTART IDENTITY CASCADE"
 )
 
-REDIS_PREFIXES = ("login_rl:", "login_attempts:", "login_lock:",
-                  "register_rl:")
-
-
 def _clear_rate_limit_keys():
-    r = get_redis()
-    keys = []
-    for prefix in REDIS_PREFIXES:
-        keys.extend(r.scan_iter(f"{prefix}*"))
-    if keys:
-        r.delete(*keys)
+    with get_engine().begin() as conn:
+        conn.execute(text("DELETE FROM auth_rate_limits"))
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -120,9 +113,23 @@ def login(email, password):
                        json={"email": email, "password": password})
 
 
+def clear_auth_key(key):
+    with get_engine().begin() as conn:
+        conn.execute(text("DELETE FROM auth_rate_limits WHERE key=:key"),
+                     {"key": key})
+
+
+def auth_key_row(key):
+    with get_engine().connect() as conn:
+        return conn.execute(
+            text("SELECT count FROM auth_rate_limits WHERE key=:key"),
+            {"key": key},
+        ).first()
+
+
 def clear_login_rl(email):
-    """Simulate a minute passing: drop the 1/min flag for this email."""
-    get_redis().delete(f"login_rl:{email.strip().lower()}")
+    """Simulate a minute passing: drop the 1/min row for this email."""
+    clear_auth_key(f"login_rl:{email.strip().lower()}")
 
 
 def get_user_row(email):
@@ -285,7 +292,7 @@ def test_login_lockout_after_5_wrong(db_engine):
     clear_login_rl("lock@example.com")
     r = login("lock@example.com", "Password123")
     assert r.status_code == 429
-    assert get_redis().exists("login_lock:lock@example.com") == 1
+    assert auth_key_row("login_lock:lock@example.com") is not None
 
 
 def test_login_lock_expiry(db_engine):
@@ -293,9 +300,9 @@ def test_login_lock_expiry(db_engine):
     for _ in range(5):
         clear_login_rl("unlock@example.com")
         login("unlock@example.com", "WrongPassword")
-    assert get_redis().exists("login_lock:unlock@example.com") == 1
-    # Simulate the 15-min TTL expiring: drop the lock key.
-    get_redis().delete("login_lock:unlock@example.com")
+    assert auth_key_row("login_lock:unlock@example.com") is not None
+    # Simulate the 15-min TTL expiring: drop the lock row.
+    clear_auth_key("login_lock:unlock@example.com")
     clear_login_rl("unlock@example.com")
     r = login("unlock@example.com", "Password123")
     assert r.status_code == 200, r.text
@@ -306,14 +313,14 @@ def test_login_attempts_reset_on_success(db_engine):
     for _ in range(2):
         clear_login_rl("reset@example.com")
         assert login("reset@example.com", "WrongPassword").status_code == 401
-    assert get_redis().exists("login_attempts:reset@example.com") == 1
+    assert auth_key_row("login_attempts:reset@example.com") is not None
     clear_login_rl("reset@example.com")
     assert login("reset@example.com", "Password123").status_code == 200
     # Counter was reset: a fresh wrong password starts at 1, not 3.
-    assert get_redis().exists("login_attempts:reset@example.com") == 0
+    assert auth_key_row("login_attempts:reset@example.com") is None
     clear_login_rl("reset@example.com")
     assert login("reset@example.com", "WrongPassword").status_code == 401
-    assert get_redis().get("login_attempts:reset@example.com") == "1"
+    assert auth_key_row("login_attempts:reset@example.com")[0] == 1
 
 
 def test_login_rehash_on_old_params(db_engine):
@@ -345,6 +352,29 @@ def test_login_422_bad_body(db_engine):
                              "password": "x"}).status_code == 422
 
 
+# --- database-backed auth throttling regression tests ----------------------
+
+def test_db_backed_register_login_and_one_per_minute(db_engine):
+    assert register("durable@example.com",
+                   household_name="Durable").status_code == 200
+    r = login("durable@example.com", "Password123")
+    assert r.status_code == 200, r.text
+    assert login("durable@example.com", "Password123").status_code == 429
+
+
+def test_db_backed_login_lockout_is_persistent_state(db_engine):
+    assert register("db-lock@example.com").status_code == 200
+    for i in range(4):
+        clear_login_rl("db-lock@example.com")
+        r = login("db-lock@example.com", "WrongPassword")
+        assert r.status_code == 401, f"attempt {i + 1}: {r.text}"
+    clear_login_rl("db-lock@example.com")
+    assert login("db-lock@example.com", "WrongPassword").status_code == 429
+    assert auth_key_row("login_lock:db-lock@example.com") is not None
+    clear_login_rl("db-lock@example.com")
+    assert login("db-lock@example.com", "Password123").status_code == 429
+
+
 # --- passwords unit tests --------------------------------------------------
 
 def test_passwords_hash_verify_rehash():
@@ -373,8 +403,8 @@ def test_wechat_login_still_present_503(monkeypatch):
 
 # NOTE (Phase 3 blog): this gate tracks alembic HEAD, not a fixed
 # revision -- it was "0008" until migration 0010 landed;
-# 0014 (server-side notification read_at) is the new head.
-def test_migration_0014_gate(test_db):
+# 0015 (database-backed auth rate-limit store) is the new head.
+def test_migration_0015_gate(test_db):
     from alembic import command
     from alembic.config import Config
 
@@ -391,7 +421,7 @@ def test_migration_0014_gate(test_db):
         engine.dispose()
         return rev
 
-    assert current() == "0014"
+    assert current() == "0015"
     command.downgrade(cfg, "base")
     assert current() is None
     engine = sa.create_engine(_test_url())
@@ -408,5 +438,23 @@ def test_migration_0014_gate(test_db):
     engine.dispose()
     assert tables == 0
     assert users == 0
-    command.upgrade(cfg, "head")
-    assert current() == "0014"
+    r = get_redis()
+    r.set("login_lock:migration-import@example.com", "1", ex=900)
+    r.set("register_rl:migration-import-ip", "4", ex=3600)
+    try:
+        command.upgrade(cfg, "head")
+    finally:
+        r.delete("login_lock:migration-import@example.com",
+                 "register_rl:migration-import-ip")
+    assert current() == "0015"
+    engine = sa.create_engine(_test_url())
+    with engine.connect() as conn:
+        copied = conn.execute(
+            text("SELECT key, count FROM auth_rate_limits"
+                 " WHERE key LIKE '%migration-import%'")
+        ).all()
+    engine.dispose()
+    assert dict(copied) == {
+        "login_lock:migration-import@example.com": 1,
+        "register_rl:migration-import-ip": 4,
+    }

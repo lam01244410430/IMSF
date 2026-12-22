@@ -6,7 +6,7 @@ POST /api/v2/auth/refresh — refresh JWT -> new access JWT.
 POST /api/v2/auth/email/register — email + password registration
 (reform §7.3.1); register returns tokens immediately (register = login).
 POST /api/v2/auth/email/login — email + password login (§7.3.2) with
-rate limiting + lockout on Redis (§7.6).
+rate limiting + lockout in PostgreSQL (§7.6).
 
 Email-login notes (reform §7):
 - NO email verification in v1 (no SMTP): anyone can register with
@@ -16,21 +16,24 @@ Email-login notes (reform §7):
   separate user rows in v1 (no account linking yet).
 - Plaintext passwords and hashes are NEVER logged; login error paths
   log nothing containing a password or a hash.
-- Redis is a hard dependency: if Redis is unreachable the email auth
-  endpoints fail CLOSED with 503 (never fail open, or the rate limit /
-  lockout would silently disappear exactly while under attack).
+- Auth rate limits/lockout live in the database-backed `auth_rate_limits`
+  table. PostgreSQL is already required to read/write users, so this keeps
+  the checks durable across deploys without adding a second consistency
+  domain. Redis is not required for email auth (it remains required for
+  the receipt queue). If the database store is unavailable, the endpoints
+  fail CLOSED with a controlled 503.
 """
 
 import os
 
 import httpx
-import redis as redis_lib
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth import mint_access_token, mint_refresh_token
-from app.db import get_engine, get_redis
+from app.db import get_engine
 from app.passwords import hash_password, needs_rehash, verify_password
 
 router = APIRouter(prefix="/api/v2/auth", tags=["auth"])
@@ -44,6 +47,111 @@ LOGIN_LOCK_TTL = 900       # lock after 5 wrong passwords, 15 min
 LOGIN_MAX_ATTEMPTS = 5
 REGISTER_RL_TTL = 3600     # 5 registrations / hour / IP
 REGISTER_MAX_PER_HOUR = 5
+
+AUTH_DB_UNAVAILABLE = "Authentication service temporarily unavailable"
+
+_INCREMENT_WITH_TTL_SQL = text(
+    "INSERT INTO auth_rate_limits (key, count, expires_at, updated_at)"
+    " VALUES (:key, 1,"
+    " now() + CAST(:ttl AS integer) * INTERVAL '1 second', now())"
+    " ON CONFLICT (key) DO UPDATE SET"
+    " count = CASE"
+    " WHEN auth_rate_limits.expires_at <= now() THEN 1"
+    " ELSE auth_rate_limits.count + 1 END,"
+    " expires_at = CASE"
+    " WHEN auth_rate_limits.expires_at <= now()"
+    " THEN now() + CAST(:ttl AS integer) * INTERVAL '1 second'"
+    " ELSE auth_rate_limits.expires_at END,"
+    " updated_at = now()"
+    " RETURNING count"
+)
+
+
+def _db_increment(conn, key: str, ttl: int) -> int:
+    return conn.execute(
+        _INCREMENT_WITH_TTL_SQL, {"key": key, "ttl": ttl},
+    ).scalar_one()
+
+
+def _db_delete_key(conn, key: str) -> None:
+    conn.execute(text("DELETE FROM auth_rate_limits WHERE key=:key"),
+                 {"key": key})
+
+
+def _db_key_exists(conn, key: str) -> bool:
+    conn.execute(
+        text("DELETE FROM auth_rate_limits"
+             " WHERE key=:key AND expires_at <= now()"),
+        {"key": key},
+    )
+    return conn.execute(
+        text("SELECT 1 FROM auth_rate_limits"
+             " WHERE key=:key AND expires_at > now()"),
+        {"key": key},
+    ).first() is not None
+
+
+def _db_set_key(conn, key: str, ttl: int) -> None:
+    conn.execute(
+        text("INSERT INTO auth_rate_limits (key, count, expires_at, updated_at)"
+             " VALUES (:key, 1,"
+             " now() + CAST(:ttl AS integer) * INTERVAL '1 second', now())"
+             " ON CONFLICT (key) DO UPDATE SET"
+             " count=1,"
+             " expires_at=now() + CAST(:ttl AS integer) * INTERVAL '1 second',"
+             " updated_at=now()"),
+        {"key": key, "ttl": ttl},
+    )
+
+
+def _register_rate_limit(client_ip: str) -> None:
+    try:
+        with get_engine().begin() as conn:
+            count = _db_increment(
+                conn, f"register_rl:{client_ip}", REGISTER_RL_TTL)
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail=AUTH_DB_UNAVAILABLE)
+    if count > REGISTER_MAX_PER_HOUR:
+        raise HTTPException(status_code=429, detail="Too many requests")
+
+
+def _login_rate_limit_start(email: str) -> None:
+    try:
+        with get_engine().begin() as conn:
+            if _db_key_exists(conn, f"login_lock:{email}"):
+                raise HTTPException(status_code=429,
+                                    detail="Too many requests")
+            count = _db_increment(conn, f"login_rl:{email}", LOGIN_RL_TTL)
+            if count > 1:
+                raise HTTPException(status_code=429,
+                                    detail="Too many requests")
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail=AUTH_DB_UNAVAILABLE)
+
+
+def _record_wrong_password(email: str) -> bool:
+    """Record one wrong password; return True when the account became locked."""
+    try:
+        with get_engine().begin() as conn:
+            attempts = _db_increment(
+                conn, f"login_attempts:{email}", LOGIN_ATTEMPTS_TTL)
+            if attempts < LOGIN_MAX_ATTEMPTS:
+                return False
+            _db_set_key(conn, f"login_lock:{email}", LOGIN_LOCK_TTL)
+            _db_delete_key(conn, f"login_attempts:{email}")
+            return True
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail=AUTH_DB_UNAVAILABLE)
+
+
+def _reset_wrong_passwords(email: str) -> None:
+    try:
+        with get_engine().begin() as conn:
+            _db_delete_key(conn, f"login_attempts:{email}")
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503,
+                            detail=AUTH_DB_UNAVAILABLE)
+
 
 # Constant dummy hash for the timing-oracle defence: when the email does
 # not exist, login still runs one argon2 verify against this hash before
@@ -188,17 +296,7 @@ def refresh(body: RefreshIn):
 def email_register(body: EmailRegisterIn, request: Request):
     email = _normalise_email(str(body.email))
     client_ip = request.client.host if request.client else "unknown"
-    try:
-        r = get_redis()
-        count = r.incr(f"register_rl:{client_ip}")
-        if count == 1:
-            r.expire(f"register_rl:{client_ip}", REGISTER_RL_TTL)
-        if count > REGISTER_MAX_PER_HOUR:
-            raise HTTPException(status_code=429,
-                                detail="Too many requests")
-    except redis_lib.RedisError:
-        raise HTTPException(status_code=503,
-                            detail="Service temporarily unavailable")
+    _register_rate_limit(client_ip)
     name = (body.name or "").strip() or email.split("@")[0]
     household_name = (body.household_name or "").strip()
     engine = get_engine()
@@ -240,17 +338,7 @@ def email_register(body: EmailRegisterIn, request: Request):
 @router.post("/email/login")
 def email_login(body: EmailLoginIn):
     email = _normalise_email(str(body.email))
-    try:
-        r = get_redis()
-        if r.exists(f"login_lock:{email}"):
-            raise HTTPException(status_code=429,
-                                detail="Too many requests")
-        if not r.set(f"login_rl:{email}", "1", ex=LOGIN_RL_TTL, nx=True):
-            raise HTTPException(status_code=429,
-                                detail="Too many requests")
-    except redis_lib.RedisError:
-        raise HTTPException(status_code=503,
-                            detail="Service temporarily unavailable")
+    _login_rate_limit_start(email)
     engine = get_engine()
     with engine.connect() as conn:
         row = conn.execute(
@@ -268,19 +356,9 @@ def email_login(body: EmailLoginIn):
     user_id, stored_hash, name = row[0], row[1], row[2]
     disabled_at, auth_version = row[3], row[4]
     if not verify_password(stored_hash, body.password):
-        try:
-            r = get_redis()
-            attempts = r.incr(f"login_attempts:{email}")
-            if attempts == 1:
-                r.expire(f"login_attempts:{email}", LOGIN_ATTEMPTS_TTL)
-            if attempts >= LOGIN_MAX_ATTEMPTS:
-                r.set(f"login_lock:{email}", "1", ex=LOGIN_LOCK_TTL)
-                r.delete(f"login_attempts:{email}")
-                raise HTTPException(status_code=429,
-                                    detail="Too many requests")
-        except redis_lib.RedisError:
-            raise HTTPException(status_code=503,
-                                detail="Service temporarily unavailable")
+        if _record_wrong_password(email):
+            raise HTTPException(status_code=429,
+                                detail="Too many requests")
         raise HTTPException(status_code=401,
                             detail="Invalid email or password")
     # Phase C: a disabled account cannot log in, even with the right
@@ -290,12 +368,7 @@ def email_login(body: EmailLoginIn):
         raise HTTPException(status_code=403, detail="Account disabled")
     # Correct password: reset the counter; re-hash if the stored hash
     # was made with older parameters.
-    try:
-        r = get_redis()
-        r.delete(f"login_attempts:{email}")
-    except redis_lib.RedisError:
-        raise HTTPException(status_code=503,
-                            detail="Service temporarily unavailable")
+    _reset_wrong_passwords(email)
     new_hash = hash_password(body.password) if needs_rehash(stored_hash) else None
     engine = get_engine()
     with engine.begin() as conn:
