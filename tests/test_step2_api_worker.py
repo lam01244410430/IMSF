@@ -632,6 +632,47 @@ def test_upload_worker_and_image_use_object_storage(db_engine, monkeypatch):
     assert image.content == (FIXTURES / "synthetic_receipt.png").read_bytes()
 
 
+def test_idempotency_unique_race_cleans_losing_object(db_engine, monkeypatch):
+    import app.receipt_image_store as image_store
+    from app.api.receipts import _idempotency_key_hash
+    from tests.fake_s3 import FakeS3Client
+
+    fake_s3 = FakeS3Client()
+    monkeypatch.setenv("ALTARE", "1")
+    monkeypatch.setenv("RECEIPT_WORKER_ENABLED", "1")
+    monkeypatch.setenv("S3_BUCKET", "imsf-test-receipts")
+    monkeypatch.setattr("app.receipt_image_store._s3_client", lambda: fake_s3)
+    hid = mk_household("Object storage idempotency race")
+    idem_key = "object-storage-race"
+    winner_id = uuid.uuid4()
+    original_put = image_store.put_object_image
+
+    def racing_put(key, content, content_type):
+        original_put(key, content, content_type)
+        with db_engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO receipts (id, household_id,"
+                     " uploaded_by_user_id, image_url, image_object_key,"
+                     " idempotency_key_hash, store_name, purchased_at,"
+                     " total_amount, currency, status, processing_started_at)"
+                     " VALUES (:id, :h, NULL, :url, NULL, :idem_hash,"
+                     " NULL, NULL, 0, 'CNY', 'pending', now())"),
+                {"id": winner_id, "h": uuid.UUID(hid),
+                 "url": f"/api/v2/receipts/{winner_id}/image",
+                 "idem_hash": _idempotency_key_hash(idem_key)},
+            )
+
+    monkeypatch.setattr("app.api.receipts.put_object_image", racing_put)
+    r = upload_fixture(hid, idem_key=idem_key)
+    assert r.status_code == 202, r.text
+    assert r.json()["id"] == str(winner_id)
+    assert fake_s3.objects == {}
+    with db_engine.connect() as conn:
+        count = conn.execute(
+            text("SELECT COUNT(*) FROM receipts")).scalar_one()
+    assert count == 1
+
+
 def test_backfill_script_imports_when_run_by_path():
     env = dict(os.environ)
     env.pop("S3_BUCKET", None)

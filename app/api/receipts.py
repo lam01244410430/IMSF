@@ -68,7 +68,7 @@ from app.rag import shelf_life_days_for
 from app.receipt_errors import OCR_QUEUE_DELAYED_MESSAGE
 from app.receipt_image_store import (ReceiptImageNotFoundError,
                                      ReceiptImageStoreError,
-                                     object_image_exists,
+                                     delete_object_image, object_image_exists,
                                      object_storage_enabled,
                                      put_object_image, read_object_image,
                                      receipt_object_key)
@@ -167,6 +167,18 @@ def _recovery_copy_due(recovery_enqueued_at) -> bool:
     cutoff = datetime.now(timezone.utc) - timedelta(
         seconds=_recovery_stale_seconds())
     return recovery_enqueued_at < cutoff
+
+
+async def _cleanup_unreferenced_image(object_key: str | None,
+                                      image_path: str | None) -> None:
+    """Best-effort cleanup for an image whose receipt insert rolled back."""
+    try:
+        if object_key:
+            await run_in_threadpool(delete_object_image, object_key)
+        elif image_path:
+            Path(image_path).unlink(missing_ok=True)
+    except Exception as exc:  # noqa: BLE001 — cleanup must not fail the retry
+        log.warning("unreferenced receipt image cleanup failed: %s", exc)
 
 
 def _existing_receipt_response(row, redis_client) -> dict:
@@ -393,9 +405,9 @@ async def upload_receipt(
                 raise
             # A concurrent request won the unique insert race. Return the
             # same fresh receipt instead of creating a duplicate row or
-            # queueing a second OCR job. Any object written by this losing
-            # request is unreferenced; object storage has no transaction
-            # joining it to the database insert.
+            # queueing a second OCR job. Storage has no transaction joining
+            # it to the database insert, so the losing request cleans up its
+            # own unreferenced image on a best-effort basis.
             with engine.connect() as conn:
                 row = conn.execute(
                     text(f"SELECT {_RECEIPT_IDEMPOTENCY_COLS} FROM receipts"
@@ -405,6 +417,10 @@ async def upload_receipt(
                     {"h": household_id, "hash": idem_hash},
                 ).first()
             if row:
+                # This request's insert rolled back, so the object/file it
+                # wrote under its own unused receipt id can never be
+                # referenced.
+                await _cleanup_unreferenced_image(object_key, image_path)
                 return _existing_receipt_response(row, redis_client)
             if attempt == 1:
                 raise
