@@ -40,6 +40,7 @@ import {
   dateToOccurredAt,
   formatAmount,
   normalizeAmountInput,
+  occurredAtToDate,
   resolveCurrency,
   todayDate,
   type Currency,
@@ -336,7 +337,7 @@ export default function Maintenance() {
                     {equipmentDisplayName(selected)} — 保养记录
                   </Text>
                   <Text style={{ fontSize: 13, color: tokens.color.onSurfaceVariant }}>
-                    上次保养：{selected.last_maintained_at ? selected.last_maintained_at.slice(0, 10) : '暂无记录'}
+                    上次保养：{selected.last_maintained_at ? occurredAtToDate(selected.last_maintained_at, timezone) : '暂无记录'}
                     {selected.maintenance_interval_days ? ` · 周期 ${selected.maintenance_interval_days} 天` : ''}
                   </Text>
                   {historyQuery.isLoading ? <Skeleton rows={3} /> : null}
@@ -365,7 +366,7 @@ export default function Maintenance() {
                       }}
                     >
                       <Text style={{ fontSize: 14, fontWeight: 500, color: tokens.color.onSurface }}>
-                        {log.performed_at ? log.performed_at.slice(0, 10) : '—'} · {MAINTENANCE_TYPE_LABELS[log.maintenance_type]}
+                        {log.performed_at ? occurredAtToDate(log.performed_at, timezone) : '—'} · {MAINTENANCE_TYPE_LABELS[log.maintenance_type]}
                       </Text>
                       <Text style={{ fontSize: 13, color: tokens.color.onSurfaceVariant }}>
                         {log.cost !== null ? formatAmount(log.cost, resolveCurrency(log.currency)) : '无费用'}

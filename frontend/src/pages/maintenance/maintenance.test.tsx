@@ -21,7 +21,7 @@ const equipment: Equipment = {
   device_type: 'air_purifier',
   brand_model: null,
   usage_intensity: null,
-  last_maintained_at: '2026-10-01T00:00:00+08:00',
+  last_maintained_at: '2026-09-30T16:00:00+00:00',
   next_maintenance_date: '2026-12-30',
   rag_maintenance_notes: null,
   status: 'active',
@@ -36,7 +36,7 @@ const equipment: Equipment = {
 const historyLog: MaintenanceLog = {
   id: 'log-1',
   equipment_id: 'eq-1',
-  performed_at: '2026-10-01T00:00:00+08:00',
+  performed_at: '2026-09-30T16:00:00+00:00',
   maintenance_type: 'filter_replace',
   note: '更换滤芯',
   cost: 120.5,
