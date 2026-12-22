@@ -49,6 +49,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
 
 from app.auth import Identity, require_auth, require_household_member, require_receipt_household
 from app.db import (IDEMPOTENCY_PREFIX, IDEMPOTENCY_TTL_SECONDS, QUEUE_KEY,
@@ -228,7 +229,8 @@ async def upload_receipt(
     if object_storage_enabled():
         object_key = receipt_object_key(household_id, receipt_id, ext)
         try:
-            put_object_image(object_key, content, ALLOWED_EXT[ext])
+            await run_in_threadpool(
+                put_object_image, object_key, content, ALLOWED_EXT[ext])
         except ReceiptImageStoreError as exc:
             raise HTTPException(
                 status_code=503,
