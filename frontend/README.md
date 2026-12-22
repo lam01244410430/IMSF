@@ -197,6 +197,11 @@ xóa dòng bị bỏ khỏi payload và nhận `canonical_name` để map master
   xóa có confirm, complete terminal có confirm, done
   history chỉ đọc và link về source recipe khi có. Entry nằm trong Mine;
   pull-to-refresh + skeleton/error/empty/login/no-household states theo pattern fridge.
+- **Maintenance:** `/pages/maintenance/index` đồng bộ flow `/app/maintenance`
+  của web: danh sách equipment thật, next-maintenance do backend tính, lịch sử
+  theo thiết bị và form ghi maintenance qua `POST /equipments/{id}/maintenance`.
+  Chi phí dương tạo transaction ledger phía server; cost=0 hợp lệ nhưng không
+  tạo ledger row. Entry nằm trong Mine, không phải tab mới.
 - **Notifications:** `/pages/notifications/index` dùng in-app notification API
   thật với pagination 20; type chip + trạng thái server + text từ payload thật
   (fallback generic khi payload thiếu). Lazy Tracking còn open có one-tap
