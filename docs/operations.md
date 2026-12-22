@@ -1,7 +1,7 @@
 # IMSF — Operations note
 
 Short, verified facts for whoever runs the live system. Last updated for
-the Altare backend migration on 2026-12-22. Nothing here is a guess: items
+the Altare backend migration on 2026-12-23. Nothing here is a guess: items
 about the live service were read from the live host, code, or provider
 documentation; console-only values are explicitly marked as external.
 
@@ -43,6 +43,14 @@ documentation; console-only values are explicitly marked as external.
   Altare command job to copy legacy local images without deleting the local
   copies. Set `RECEIPT_WORKER_ENABLED=1` only after the bucket, Valkey and
   worker process are all present.
+- **Receipt queue recovery:** the worker scans every
+  `RECEIPT_RECOVERY_SCAN_SECONDS` (default 60) for pending/processing
+  receipts whose current attempt is older than
+  `RECEIPT_RECOVERY_STALE_SECONDS` (default 900) and requeues at most
+  `RECEIPT_RECOVERY_BATCH_SIZE` (default 20). This is a bounded backstop for
+  Valkey/Redis job loss or a worker crash; it does not restart terminal
+  `failed`, `needs_review`, or `completed` receipts. Keep the defaults unless
+  measured OCR latency requires a longer stale threshold.
 - **Self-hosted receipt OCR/structuring on Altare:** after the release that
   includes `app/ocr_rapidocr.py` and `app/receipt_parse_heuristic.py` is
   deployed, set `OCR_PROVIDER=rapidocr` and

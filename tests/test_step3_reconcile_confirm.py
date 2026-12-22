@@ -566,7 +566,8 @@ def test_reprocess_needs_review_requeues_without_duplicate_lines(
     with db_engine.begin() as conn:
         conn.execute(
             text("UPDATE receipts SET processing_started_at="
-                 " '2000-01-01T00:00:00+00:00' WHERE id=:rid"),
+                 " '2000-01-01T00:00:00+00:00',"
+                 " recovery_enqueued_at=now() WHERE id=:rid"),
             {"rid": rid},
         )
 
@@ -584,6 +585,11 @@ def test_reprocess_needs_review_requeues_without_duplicate_lines(
     assert reset["inventory_created"] == 0
     assert reset["processing_started_at"] is not None
     assert not reset["processing_started_at"].startswith("2000-01-01")
+    with db_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT recovery_enqueued_at FROM receipts WHERE id=:rid"),
+            {"rid": rid},
+        ).scalar_one() is None
 
     import worker.main as worker_main
     job = pop_job()
@@ -660,6 +666,12 @@ def test_reprocess_enqueue_failure_restores_lines_and_state(
     rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
     assert status == "needs_review"
     before = get_detail(rid)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET recovery_enqueued_at="
+                 " '2026-01-01T00:00:00+00:00' WHERE id=:rid"),
+            {"rid": rid},
+        )
 
     class BrokenRedis:
         def rpush(self, *_args, **_kwargs):
@@ -676,6 +688,12 @@ def test_reprocess_enqueue_failure_restores_lines_and_state(
     assert after["ocr_raw_text"] == before["ocr_raw_text"]
     assert after["processed_at"] == before["processed_at"]
     assert after["processing_started_at"] == before["processing_started_at"]
+    with db_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT recovery_enqueued_at"
+                 " FROM receipts WHERE id=:rid"),
+            {"rid": rid},
+        ).scalar_one().isoformat().startswith("2026-01-01T00:00:00")
     assert [ln["id"] for ln in after["lines"]] == [
         ln["id"] for ln in before["lines"]]
 
