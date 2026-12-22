@@ -23,6 +23,8 @@ export const routes = {
   transactions: '/pages/transactions/index',
   /** FE-03: thống kê chi tiêu theo tháng + theo danh mục (§6 hàng 4). */
   spending: '/pages/spending/index',
+  /** Maintenance parity với web /app/maintenance. */
+  maintenance: '/pages/maintenance/index',
 } as const
 
 export function goReceipt(id: string): Promise<unknown> {
@@ -73,6 +75,11 @@ export function goShopping(): Promise<unknown> {
 /** Tới trang 通知 (trang thường, không phải tab). */
 export function goNotifications(): Promise<unknown> {
   return Taro.navigateTo({ url: routes.notifications })
+}
+
+/** Tới trang 设备保养 (trang thường, không phải tab). */
+export function goMaintenance(): Promise<unknown> {
+  return Taro.navigateTo({ url: routes.maintenance })
 }
 
 /** Các tab còn lại (switchTab). */

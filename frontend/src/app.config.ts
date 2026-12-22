@@ -20,6 +20,7 @@ export default defineAppConfig({
     'pages/receipt/index',
     'pages/transactions/index',
     'pages/spending/index',
+    'pages/maintenance/index',
   ],
   window: {
     backgroundTextStyle: 'light',
