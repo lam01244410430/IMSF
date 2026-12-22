@@ -1078,6 +1078,32 @@ def test_structuring_failure_needs_review_preserves_raw_text_without_retry(
     assert inventory_count == 0
     assert transaction_count == 0
 
+    # The zero upload-time total is not a dead end: once the user supplies
+    # the full corrected line set, confirm treats its sum as the human-approved
+    # total and creates the same inventory/ledger side effects as a normal
+    # review confirmation.
+    confirm = client.post(
+        f"/api/v2/receipts/{rid}/confirm",
+        json={"lines": [{
+            "line_id": None,
+            "raw_name": "鸡蛋",
+            "quantity": 1,
+            "unit": "盒",
+            "price": 12.80,
+            "is_stock_item": True,
+        }]},
+        headers=SERVICE_HEADERS)
+    assert confirm.status_code == 200, confirm.text
+    confirmed = confirm.json()
+    assert confirmed["status"] == "completed"
+    assert confirmed["total_amount"] == 12.80
+    with db_engine.connect() as conn:
+        ledger_amount = conn.execute(
+            text("SELECT amount FROM transactions WHERE receipt_id=:rid"),
+            {"rid": receipt_uuid},
+        ).scalar_one()
+    assert float(ledger_amount) == 12.80
+
 
 def test_worker_heuristic_provider_completes_mock_receipt_without_qwen(
         db_engine, monkeypatch):
