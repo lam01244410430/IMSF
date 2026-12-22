@@ -177,6 +177,29 @@ def test_ambiguous_whole_number_table_columns_raise_parse_error():
         parse_receipt_text("测试店\n苹果 2 3 6\n合计 6")
 
 
+def test_free_item_zero_price_columns_do_not_block_parsing():
+    # Synthetic regression case: zero cannot be a quantity, so the non-zero
+    # column is safe to use even without a printed column header.
+    parsed = parse_receipt_text(
+        "测试店\n鸡蛋 1盒 12.00\n赠品 2 0 0\n合计 12.00")
+    assert parsed["lines"][1]["quantity"] == 2
+    assert parsed["lines"][1]["price"] == 0
+
+    parsed = parse_receipt_text(
+        "测试店\n鸡蛋 1盒 12.00\n赠品 0 2 0\n合计 12.00")
+    assert parsed["lines"][1]["quantity"] == 2
+    assert parsed["lines"][1]["price"] == 0
+
+
+def test_footer_mentions_do_not_override_column_inference():
+    # Synthetic regression case: footer prose mentioning 数量/单价 is not a
+    # column header and must not reverse unit-price / quantity inference.
+    parsed = parse_receipt_text(
+        "测试店\n苹果 3.50 2 7.00\n"
+        "温馨提示 数量单价以店内公示为准\n合计 7.00")
+    assert parsed["lines"][0]["quantity"] == 2
+
+
 def test_spaced_quantity_and_unit_still_parse():
     # Synthetic OCR spacing variant of `鸡蛋1盒12.80`.
     parsed = parse_receipt_text(

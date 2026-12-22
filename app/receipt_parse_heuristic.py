@@ -217,6 +217,10 @@ def _split_quantity(head: str,
             quantity = second
         elif first == second:
             quantity = first
+        elif first == 0 and second > 0:
+            quantity = second
+        elif second == 0 and first > 0:
+            quantity = first
         elif first.is_integer() and second.is_integer():
             raise HeuristicReceiptParseError(
                 "ambiguous whole-number quantity/unit-price columns")
@@ -265,7 +269,9 @@ def _table_mode(lines: list[str]) -> str | None:
         compact = line.replace(" ", "")
         quantity_at = compact.find("数量")
         unit_price_at = compact.find("单价")
-        if quantity_at >= 0 and unit_price_at >= 0:
+        if (quantity_at >= 0 and unit_price_at >= 0
+                and "金额" in compact and not re.search(r"\d", compact)
+                and len(compact) <= 30):
             if quantity_at < unit_price_at:
                 return "quantity_first"
             return "unit_price_first"
