@@ -1329,6 +1329,23 @@ def test_worker_heuristic_provider_completes_mock_receipt_without_qwen(
     assert all(line["is_stock_item"] for line in detail["lines"])
 
 
+# --- worker heartbeat --------------------------------------------------------
+
+def test_write_worker_heartbeat_sets_short_lived_redis_key():
+    import worker.main as worker_main
+    from app.db import RECEIPT_WORKER_HEARTBEAT_KEY, get_redis
+
+    redis_client = get_redis()
+    redis_client.delete(RECEIPT_WORKER_HEARTBEAT_KEY)
+    try:
+        at = worker_main.write_worker_heartbeat(redis_client)
+        assert redis_client.get(RECEIPT_WORKER_HEARTBEAT_KEY) == at
+        ttl = redis_client.ttl(RECEIPT_WORKER_HEARTBEAT_KEY)
+        assert 0 < ttl <= 30
+    finally:
+        redis_client.delete(RECEIPT_WORKER_HEARTBEAT_KEY)
+
+
 # --- OCR failure path: worker stays alive ----------------------------------
 
 def test_ocr_failure_worker_stays_alive(db_engine):
@@ -1351,6 +1368,9 @@ def test_ocr_failure_worker_stays_alive(db_engine):
     try:
         time.sleep(3)  # let the worker connect to Redis
         assert proc.poll() is None, "worker died on startup"
+        from app.db import RECEIPT_WORKER_HEARTBEAT_KEY
+        assert redis_client.get(RECEIPT_WORKER_HEARTBEAT_KEY)
+        assert redis_client.ttl(RECEIPT_WORKER_HEARTBEAT_KEY) > 0
         hid = mk_household()
         r = upload_fixture(hid)
         assert r.status_code == 202, r.text

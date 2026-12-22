@@ -637,10 +637,16 @@ def test_me_and_stats(db_engine, monkeypatch):
 
 
 def test_health_shape_and_gpu_flag(db_engine, monkeypatch):
+    from app.db import RECEIPT_WORKER_HEARTBEAT_KEY, get_redis
+
     admin_id = create_user(email="admin-health@example.com")
     set_admins(monkeypatch, admin_id)
     h = headers_for(admin_id)
     monkeypatch.delenv("IMSF_GPU_EXPECTED_OFF", raising=False)
+    monkeypatch.delenv("RECEIPT_WORKER_ENABLED", raising=False)
+    monkeypatch.delenv("ALTARE", raising=False)
+    redis_client = get_redis()
+    redis_client.delete(RECEIPT_WORKER_HEARTBEAT_KEY)
     r = client.get("/api/v2/admin/health", headers=h)
     assert r.status_code == 200, r.text
     body = r.json()
@@ -660,15 +666,28 @@ def test_health_shape_and_gpu_flag(db_engine, monkeypatch):
     assert body["cron"]["next_run"][11:16] == "08:00"
     assert body["cron"]["last_run"] is None  # no job_runs rows yet
     assert body["cron"]["status"] == "unknown"
-    # Receipt worker: no heartbeat mechanism exists -> unknown.
+    # Receipt work is enabled locally, so a missing heartbeat is a real
+    # unavailable signal rather than a fabricated healthy/unknown state.
     worker = body["receipt_worker"]
-    assert worker["status"] == "unknown"
+    assert worker["status"] == "unavailable"
     assert worker["heartbeat_at"] is None
     assert worker["failed"] == 0
     # Queue depth is live Redis state shared with other tests, so it
     # is only asserted to be a non-negative int, never an exact 0.
     assert isinstance(worker["queued"], int) and worker["queued"] >= 0
     assert body["vercel"]["api_note"] == "hollow/unconfigured"
+    redis_client.set(RECEIPT_WORKER_HEARTBEAT_KEY,
+                     "2026-12-23T07:30:00+00:00", ex=30)
+    try:
+        r = client.get("/api/v2/admin/health", headers=h)
+        worker = r.json()["receipt_worker"]
+        assert worker["status"] == "healthy"
+        assert worker["heartbeat_at"] == "2026-12-23T07:30:00+00:00"
+    finally:
+        redis_client.delete(RECEIPT_WORKER_HEARTBEAT_KEY)
+    monkeypatch.setenv("RECEIPT_WORKER_ENABLED", "0")
+    r = client.get("/api/v2/admin/health", headers=h)
+    assert r.json()["receipt_worker"]["status"] == "unknown"
     # With the expected-off flag, the same offline GPU is expected.
     monkeypatch.setenv("IMSF_GPU_EXPECTED_OFF", "1")
     r = client.get("/api/v2/admin/health", headers=h)
@@ -686,12 +705,16 @@ def test_jobs_empty_then_after_daily_run(db_engine, monkeypatch):
     with engine.begin() as conn:
         conn.execute(text("DELETE FROM job_runs"))
     engine.dispose()
+    from app.db import RECEIPT_WORKER_HEARTBEAT_KEY, get_redis
+    get_redis().delete(RECEIPT_WORKER_HEARTBEAT_KEY)
+    monkeypatch.delenv("RECEIPT_WORKER_ENABLED", raising=False)
+    monkeypatch.delenv("ALTARE", raising=False)
     r = client.get("/api/v2/admin/jobs", headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["history"] == []
     assert r.json()["cron"]["last_run"] is None
     assert r.json()["worker_heartbeat"] == {"at": None,
-                                            "status": "unknown"}
+                                            "status": "unavailable"}
     counts = run_daily()
     assert counts == {"lazy_created": 0, "lazy_skipped": 0,
                       "maint_created": 0, "maint_skipped": 0}

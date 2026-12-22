@@ -47,14 +47,19 @@ documentation; console-only values are explicitly marked as external.
   Altare command job to copy legacy local images without deleting the local
   copies. Set `RECEIPT_WORKER_ENABLED=1` only after the bucket, Valkey and
   worker process are all present.
-- **Receipt queue recovery:** the worker scans every
+- **Receipt queue recovery and worker liveness:** the worker scans every
   `RECEIPT_RECOVERY_SCAN_SECONDS` (default 60) for pending/processing
   receipts whose current attempt is older than
   `RECEIPT_RECOVERY_STALE_SECONDS` (default 900) and requeues at most
   `RECEIPT_RECOVERY_BATCH_SIZE` (default 20). This is a bounded backstop for
   Valkey/Redis job loss or a worker crash; it does not restart terminal
   `failed`, `needs_review`, or `completed` receipts. Keep the defaults unless
-  measured OCR latency requires a longer stale threshold.
+  measured OCR latency requires a longer stale threshold. A daemon heartbeat
+  thread writes `imsf:receipt-worker:heartbeat` every
+  `RECEIPT_WORKER_HEARTBEAT_INTERVAL_SECONDS` (default 5) with TTL
+  `RECEIPT_WORKER_HEARTBEAT_TTL_SECONDS` (default 30); admin health treats a
+  present key as worker-process liveness, not proof that the current OCR call
+  is making progress.
 - **Self-hosted receipt OCR/structuring on Altare:** after the release that
   includes `app/ocr_rapidocr.py` and `app/receipt_parse_heuristic.py` is
   deployed, set `OCR_PROVIDER=rapidocr` and

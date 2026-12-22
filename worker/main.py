@@ -54,10 +54,11 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 import traceback
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -67,7 +68,8 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy import bindparam, text
 
 from app.currencies import SUPPORTED_CURRENCIES
-from app.db import QUEUE_KEY, get_engine, get_redis
+from app.db import (QUEUE_KEY, RECEIPT_WORKER_HEARTBEAT_KEY, get_engine,
+                    get_redis)
 from app.ledger import insert_receipt_transaction
 from app.ocr import run_ocr
 from app.ocr_baidu import BaiduNotConfiguredError
@@ -110,6 +112,31 @@ def _positive_int_env(name: str, default: int) -> int:
     except ValueError:
         return default
     return value if value > 0 else default
+
+
+def write_worker_heartbeat(redis_client, ttl_seconds: int | None = None,
+                           now: datetime | None = None) -> str:
+    """Write the worker process-liveness heartbeat and return its timestamp.
+
+    This proves the worker process is alive; it does not prove that the
+    currently processing OCR call is making progress. Stale attempts are
+    handled separately by the receipt recovery scan.
+    """
+    if ttl_seconds is None:
+        ttl_seconds = _positive_int_env("RECEIPT_WORKER_HEARTBEAT_TTL_SECONDS", 30)
+    at = (now or datetime.now(timezone.utc)).isoformat()
+    redis_client.set(RECEIPT_WORKER_HEARTBEAT_KEY, at, ex=ttl_seconds)
+    return at
+
+
+def worker_heartbeat_loop(redis_client, stop_event: threading.Event) -> None:
+    interval = _positive_int_env("RECEIPT_WORKER_HEARTBEAT_INTERVAL_SECONDS", 5)
+    while not stop_event.is_set():
+        try:
+            write_worker_heartbeat(redis_client)
+        except Exception as exc:  # noqa: BLE001 — heartbeat must never kill worker
+            log.warning("worker heartbeat write failed: %s", exc)
+        stop_event.wait(interval)
 
 
 def _storage_dir() -> Path:
@@ -678,6 +705,13 @@ def run_worker() -> None:
     last_recovery_scan = 0.0
     log.info("worker started, listening on %s (provider=%s)",
              QUEUE_KEY, os.environ.get("OCR_PROVIDER", "baidu"))
+    heartbeat_stop = threading.Event()
+    threading.Thread(
+        target=worker_heartbeat_loop,
+        args=(redis_client, heartbeat_stop),
+        name="receipt-worker-heartbeat",
+        daemon=True,
+    ).start()
     while True:
         now = time.monotonic()
         if now - last_recovery_scan >= scan_seconds:
