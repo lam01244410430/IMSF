@@ -393,9 +393,10 @@ def test_receipt_idempotency_hash_is_unique(db_engine):
         "ux_receipts_household_idempotency")
 
 
-def test_upload_queue_failure_marks_failed_without_losing_receipt(db_engine, monkeypatch):
+def test_upload_queue_failure_stays_pending_for_recovery(db_engine, monkeypatch):
     import app.api.receipts as receipts_api
-    from app.receipt_errors import OCR_QUEUE_UNAVAILABLE_MESSAGE
+    import worker.main as worker_main
+    from app.receipt_errors import OCR_QUEUE_DELAYED_MESSAGE
 
     class FailingRedis:
         def set(self, *args, **kwargs):
@@ -408,24 +409,34 @@ def test_upload_queue_failure_marks_failed_without_losing_receipt(db_engine, mon
     hid = mk_household()
     r = upload_fixture(hid)
     assert r.status_code == 202, r.text
-    assert r.json()["status"] == "failed"
+    assert r.json()["status"] == "pending"
     rid = r.json()["id"]
 
     detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS)
     assert detail.status_code == 200, detail.text
     body = detail.json()
-    assert body["status"] == "failed"
-    assert body["error_message"] == OCR_QUEUE_UNAVAILABLE_MESSAGE
-    assert body["processed_at"] is not None
+    assert body["status"] == "pending"
+    assert body["error_message"] == OCR_QUEUE_DELAYED_MESSAGE
+    assert body["processed_at"] is None
     image_path = receipts_api._storage_dir() / hid / f"{rid}.png"
     assert image_path.exists(), "queue failure must not delete the receipt image"
 
-    # Once Redis is healthy again, the preserved receipt is reprocessable.
-    monkeypatch.undo()
-    retry = client.post(f"/api/v2/receipts/{rid}/reprocess", headers=SERVICE_HEADERS)
-    assert retry.status_code == 202, retry.text
-    assert retry.json()["status"] == "pending"
-    assert _pop_receipt_job(rid)["receipt_id"] == rid
+    # The row remains pending rather than terminal-failed, so the bounded
+    # recovery scan can enqueue it automatically once Redis is healthy again.
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET processing_started_at="
+                 " now() - interval '20 minutes' WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+    capture = RecoveryCaptureRedis()
+    assert worker_main.recover_stale_receipts(
+        stale_seconds=900, redis_client=capture) == 1
+    assert len(capture.jobs) == 1
+    job = capture.jobs[0][1]
+    assert job["receipt_id"] == rid
+    assert job["recovery"] is True
+    assert job["stale_recovery"] is True
 
 
 def test_lost_redis_reply_does_not_overwrite_worker_progress(db_engine, monkeypatch):
@@ -456,7 +467,7 @@ def test_lost_redis_reply_does_not_overwrite_worker_progress(db_engine, monkeypa
     assert detail["error_message"] is None
 
 
-def test_accepted_job_with_lost_redis_reply_still_processes_failed_upload(
+def test_accepted_job_with_lost_redis_reply_still_processes_pending_upload(
         db_engine, monkeypatch):
     import app.api.receipts as receipts_api
     import worker.main as worker_main
@@ -481,17 +492,18 @@ def test_accepted_job_with_lost_redis_reply_still_processes_failed_upload(
     hid = mk_household()
     r = upload_fixture(hid)
     assert r.status_code == 202, r.text
-    assert r.json()["status"] == "failed"
+    assert r.json()["status"] == "pending"
     rid = r.json()["id"]
     assert len(redis_client.jobs) == 1
 
-    # The upload fallback marked the receipt failed because it could not know
+    # The upload fallback kept the receipt pending because it could not know
     # Redis had accepted the job. The queued job must still be allowed to
     # recover that receipt; otherwise the accepted job is silently discarded.
     job = redis_client.jobs[0][1]
     assert worker_main.process_job(job) == "completed"
     detail = client.get(f"/api/v2/receipts/{rid}", headers=SERVICE_HEADERS).json()
     assert detail["status"] == "completed"
+    assert detail["error_message"] is None
     assert len(detail["lines"]) == 4
     assert detail["inventory_created"] == 4
 

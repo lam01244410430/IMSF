@@ -10,8 +10,9 @@
   concurrent duplicates when Redis is unavailable or evicted. total_amount is NOT taken
   from the client (§5.2) — the row is inserted with 0.00 and the worker
   fills the real total from OCR+Qwen. If the initial queue enqueue fails,
-  the receipt and image are kept and the row is instead returned/marked
-  failed with a reprocessable user-facing error, never stranded pending.
+  the receipt and image are kept pending with a user-facing delayed-copy
+  message so the worker recovery scan can enqueue the missing job after
+  Valkey/Redis recovers; a concurrently accepted job is never overwritten.
 - GET /api/v2/receipts: list, household-scoped, status filter, limit/offset.
 - GET /api/v2/receipts/{id}: detail + lines + inventory_created.
 - GET /api/v2/receipts/{id}/image: same-household only (else 403).
@@ -64,7 +65,7 @@ from app.db import (IDEMPOTENCY_PREFIX, IDEMPOTENCY_TTL_SECONDS, QUEUE_KEY,
                     get_engine, get_redis)
 from app.ledger import insert_receipt_transaction
 from app.rag import shelf_life_days_for
-from app.receipt_errors import OCR_QUEUE_UNAVAILABLE_MESSAGE
+from app.receipt_errors import OCR_QUEUE_DELAYED_MESSAGE
 from app.receipt_image_store import (ReceiptImageNotFoundError,
                                      ReceiptImageStoreError,
                                      object_image_exists,
@@ -410,16 +411,16 @@ async def upload_receipt(
                   receipt_id, exc)
         with engine.begin() as conn:
             updated = conn.execute(
-                text("UPDATE receipts SET status='failed',"
-                     " error_message=:msg, processed_at=now(),"
+                text("UPDATE receipts SET error_message=:msg,"
                      " updated_at=now() WHERE id=:rid AND status='pending'"),
-                {"msg": OCR_QUEUE_UNAVAILABLE_MESSAGE, "rid": receipt_id},
+                {"msg": OCR_QUEUE_DELAYED_MESSAGE, "rid": receipt_id},
             ).rowcount
-            current_status = "failed"
+            current_status = "pending"
             if not updated:
                 # Redis can lose the reply after accepting the job. If the
                 # worker already moved the receipt beyond pending, keep that
-                # newer state instead of overwriting it as failed.
+                # newer state instead of overwriting it with delayed-copy
+                # metadata for an enqueue that may actually have succeeded.
                 current_status = conn.execute(
                     text("SELECT status FROM receipts WHERE id=:rid"),
                     {"rid": receipt_id},

@@ -8,6 +8,10 @@ free of provider internals; the worker logs the original exception details.
 OCR_QUEUE_UNAVAILABLE_MESSAGE = (
     "票据识别服务暂时不可用，收据已保存；请稍后打开收据并重新识别。"
 )
+OCR_QUEUE_DELAYED_MESSAGE = (
+    "票据识别服务暂时不可用，收据已保存；系统会在服务恢复后尝试自动重试，"
+    "无需重复上传。"
+)
 OCR_UNAVAILABLE_MESSAGE = (
     "票据识别服务暂时不可用，系统已自动重试但仍未成功，收据已保留；"
     "请稍后重新识别。"

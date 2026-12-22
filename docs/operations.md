@@ -53,7 +53,10 @@ documentation; console-only values are explicitly marked as external.
   `RECEIPT_RECOVERY_STALE_SECONDS` (default 900) and requeues at most
   `RECEIPT_RECOVERY_BATCH_SIZE` (default 20). This is a bounded backstop for
   Valkey/Redis job loss or a worker crash; it does not restart terminal
-  `failed`, `needs_review`, or `completed` receipts. Keep the defaults unless
+  `failed`, `needs_review`, or `completed` receipts. If the initial upload
+  enqueue itself fails, the new receipt remains `pending` with delayed-service
+  copy so this scan can recover it automatically after Redis/Valkey returns.
+  Keep the defaults unless
   measured OCR latency requires a longer stale threshold. A daemon heartbeat
   thread writes `imsf:receipt-worker:heartbeat` every
   `RECEIPT_WORKER_HEARTBEAT_INTERVAL_SECONDS` (default 5) with TTL
