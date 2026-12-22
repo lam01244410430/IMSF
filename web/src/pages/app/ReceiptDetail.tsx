@@ -11,7 +11,9 @@
  * - completed: read-only lines + how many items went to the fridge.
  *
  * D-F2: failed/needs_review expose 重新识别 behind an explicit browser
- * confirmation because it discards the OCR line set and unsubmitted edits.
+ * confirmation because it discards unsubmitted edits. Server-side OCR lines
+ * remain visible as the last known-good evidence until a fresh parse replaces
+ * them atomically.
  * D-F3 is closed: review submits the full corrected line set — existing
  * lines update, omitted lines delete, and added lines submit line_id=null
  * with raw_name. canonical_name can map a line to a master ingredient.
@@ -253,16 +255,17 @@ export function ReceiptDetailPage() {
   const handleReprocess = async () => {
     if (!detail || reprocessing) return
     const ok = window.confirm(
-      '重新识别将清除当前识别明细和未提交的修改，并使用原图片重新处理。确定继续吗？',
+      '重新识别将放弃当前未提交的修改，并使用原图片重新处理；识别成功后会替换当前明细。确定继续吗？',
     )
     if (!ok) return
     setReprocessing(true)
     setReprocessError(null)
     try {
       await reprocessReceipt(detail.id)
-      // Optimistically leave the destructive editing surface before the
-      // refetch lands; the backend has already reset the row to pending.
-      setDetail({ ...detail, status: 'pending', lines: [], error_message: null, inventory_created: 0 })
+      // Leave the editing surface before the refetch lands, but keep the
+      // server-side lines visible: reprocess preserves them as the last
+      // known-good evidence until a fresh parse succeeds.
+      setDetail({ ...detail, status: 'pending', error_message: null, inventory_created: 0 })
       setDrafts([])
       setConfirmed(null)
       load()

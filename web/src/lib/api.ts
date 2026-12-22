@@ -26,7 +26,8 @@
  * - GET /receipts?household_id → `[receipt]` (no lines);
  *   GET /receipts/{id} → receipt + `lines` + `inventory_created`;
  *   POST /receipts/{id}/reprocess (no body) → 202 `{id,status:"pending"}`;
- *   only failed/needs_review, clears the OCR line set server-side.
+ *   only failed/needs_review. Existing lines stay server-side until the
+ *   worker atomically replaces them after a successful fresh parse.
  *   POST /receipts/{id}/confirm `{lines: [{line_id, quantity, unit,
  *   price, is_stock_item, raw_name?, canonical_name?}]}` → 200; 409 when
  *   no longer needs_review; 422 for an invalid line. The payload is the

@@ -100,7 +100,7 @@ describe('ReceiptDetailPage review editing', () => {
           return Promise.resolve(jsonResponse(reprocessErrorBody, reprocessStatus))
         }
         initialDetail = detail({
-          status: 'pending', lines: [], total_amount: 0, error_message: null,
+          status: 'pending', error_message: null,
         })
         return Promise.resolve(jsonResponse({ id: 'r-1', status: 'pending' }, 202))
       }
@@ -126,14 +126,14 @@ describe('ReceiptDetailPage review editing', () => {
     vi.restoreAllMocks()
   })
 
-  it('does not reprocess when the destructive-action confirmation is cancelled', async () => {
+  it('does not reprocess when the confirmation is cancelled', async () => {
     initialDetail = detail({ status: 'failed', error_message: '图片模糊' })
     vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '重新识别' }))
     expect(window.confirm).toHaveBeenCalledWith(
-      '重新识别将清除当前识别明细和未提交的修改，并使用原图片重新处理。确定继续吗？',
+      '重新识别将放弃当前未提交的修改，并使用原图片重新处理；识别成功后会替换当前明细。确定继续吗？',
     )
     expect(reprocessCalls).toHaveLength(0)
   })
@@ -148,7 +148,7 @@ describe('ReceiptDetailPage review editing', () => {
     expect(reprocessCalls[0].method).toBe('POST')
     expect(reprocessCalls[0].body).toBeUndefined()
     expect(await screen.findByText('小票仍处于待识别状态；状态更新后页面会自动刷新。')).toBeDefined()
-    expect(screen.queryByText('大米 5kg')).toBeNull()
+    expect(screen.getByText('Gạo')).toBeDefined()
   })
 
   it('keeps unsubmitted edits and explains the cause when the original image is missing', async () => {
