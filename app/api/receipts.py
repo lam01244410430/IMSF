@@ -402,6 +402,9 @@ async def upload_receipt(
             constraint = getattr(diag, "constraint_name", None)
             if (constraint != "ux_receipts_household_idempotency"
                     or not idem_hash):
+                # An IntegrityError means this request's insert rolled back;
+                # its random receipt id can never become referenced later.
+                await _cleanup_unreferenced_image(object_key, image_path)
                 raise
             # A concurrent request won the unique insert race. Return the
             # same fresh receipt instead of creating a duplicate row or
@@ -423,6 +426,7 @@ async def upload_receipt(
                 await _cleanup_unreferenced_image(object_key, image_path)
                 return _existing_receipt_response(row, redis_client)
             if attempt == 1:
+                await _cleanup_unreferenced_image(object_key, image_path)
                 raise
             # Lazy expiry: the hash remains on the old receipt until the key
             # is genuinely reused. Clearing only the expired metadata keeps
