@@ -8,7 +8,7 @@
  * - POST /transactions `{household_id, type, amount (gt=0), currency, category,
  *   occurred_at, note?}` → 201. `receipt_id` KHÔNG nhận từ client
  *   (extra="forbid" — gửi lên là 422); chỉ worker/confirm tạo transaction có receipt.
- * - PATCH / DELETE /transactions/{id} `{amount? (gt=0), category?, note?, occurred_at?}`
+ * - PUT/PATCH / DELETE /transactions/{id} `{amount? (gt=0), category?, note?, occurred_at?}`
  *   → chỉ khi `receipt_id IS NULL`; transaction từ hoá đơn → 409.
  * - GET /spending/summary?household_id&currency&from?&to?&group_by?= → 
  *   `{currency, total, by_category: [{category, total}], by_month: [{month, total}]}`.
@@ -154,7 +154,9 @@ export function createTransaction(body: TransactionCreateInput): Promise<Transac
 }
 
 export function patchTransaction(id: string, body: TransactionPatchInput): Promise<Transaction> {
-  return request<Transaction>(`/transactions/${id}`, { method: 'PATCH', body })
+  // wx.request không hỗ trợ PATCH; backend expose PUT alias với cùng
+  // field-presence semantics (explicit note=null xoá ghi chú).
+  return request<Transaction>(`/transactions/${id}`, { method: 'PUT', body })
 }
 
 export function deleteTransaction(id: string): Promise<void> {

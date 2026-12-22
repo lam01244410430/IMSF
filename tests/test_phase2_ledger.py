@@ -314,6 +314,22 @@ def test_manual_transaction_crud(db_engine):
     assert r.json()["note"] == "mua đồ dùng"
     assert r.json()["category"] == "household"
 
+    # Field-presence semantics: explicit null clears a note instead of
+    # being treated as an absent field.
+    r = client.patch(f"/api/v2/transactions/{t_house['id']}",
+                     json={"note": None},
+                     headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert r.json()["note"] is None
+
+    # wx.request has no PATCH method; PUT is the same transaction update.
+    r = client.put(f"/api/v2/transactions/{t_house['id']}",
+                   json={"amount": 30.00, "note": "put alias"},
+                   headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    assert r.json()["amount"] == 30.00
+    assert r.json()["note"] == "put alias"
+
     # DELETE the income row -> 204, then it is gone from the list.
     r = client.delete(f"/api/v2/transactions/{t_income['id']}",
                       headers=SERVICE_HEADERS)
