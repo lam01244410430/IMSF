@@ -7,8 +7,9 @@
     <title>IMSF — 为一家人管好冰箱和账本</title>
     <!-- Dashboard Phase A (D2): apply the stored theme BEFORE first
          paint, so a dark-mode user never sees a light flash. Default
-         is light; prefers-color-scheme is never consulted. If a CSP
-         is ever added, this script needs 'unsafe-inline' or a hash. -->
+         is light; prefers-color-scheme is never consulted. The production
+         CSP allows this exact script by SHA-256 hash; update web/vercel.json
+         if this script changes. -->
     <script>
       try {
         var t = window.localStorage.getItem('imsf.theme');
