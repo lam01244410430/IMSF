@@ -240,6 +240,34 @@ def test_idempotency_falls_back_to_database_when_redis_mapping_is_lost(
     assert n == 1
 
 
+def test_idempotency_database_fallback_works_when_redis_is_unavailable(
+        db_engine, monkeypatch):
+    import redis.exceptions
+    import app.api.receipts as receipts_api
+
+    class UnavailableRedis:
+        def get(self, *args, **kwargs):
+            raise redis.exceptions.ConnectionError("redis unavailable")
+
+        def set(self, *args, **kwargs):
+            raise redis.exceptions.ConnectionError("redis unavailable")
+
+        def rpush(self, *args, **kwargs):
+            raise redis.exceptions.ConnectionError("redis unavailable")
+
+    hid = mk_household()
+    key = f"test-{uuid.uuid4()}"
+    r1 = upload_fixture(hid, idem_key=key)
+    assert r1.status_code == 202, r1.text
+    rid = r1.json()["id"]
+    _pop_receipt_job(rid)
+    monkeypatch.setattr(receipts_api, "get_redis", lambda: UnavailableRedis())
+
+    r2 = upload_fixture(hid, idem_key=key)
+    assert r2.status_code == 202, r2.text
+    assert r2.json()["id"] == rid
+
+
 def test_idempotency_key_can_be_reused_after_24_hours(db_engine):
     from app.db import IDEMPOTENCY_PREFIX, get_redis
 

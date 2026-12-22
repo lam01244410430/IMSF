@@ -51,6 +51,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
@@ -213,7 +214,13 @@ async def upload_receipt(
     if idem_key:
         idem_redis_key = f"{IDEMPOTENCY_PREFIX}{household_id}:{idem_key}"
         idem_hash = _idempotency_key_hash(idem_key)
-        existing = redis_client.get(idem_redis_key)
+        try:
+            existing = redis_client.get(idem_redis_key)
+        except RedisError as exc:
+            # The database copy below is authoritative enough to serve the
+            # retry; Redis being down must not turn it into a 500.
+            log.warning("receipt idempotency redis lookup failed: %s", exc)
+            existing = None
         if existing:
             with engine.connect() as conn:
                 row = conn.execute(
