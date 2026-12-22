@@ -881,6 +881,34 @@ def test_recovery_job_does_not_restart_terminal_failed_receipt(
     assert calls == []
 
 
+def test_recovery_job_skips_completed_receipt_before_reading_image(
+        db_engine):
+    import worker.main as worker_main
+
+    hid = mk_household()
+    r = upload_fixture(hid)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    job = _pop_receipt_job(rid)
+    job["recovery"] = True
+    job["image_path"] = "/tmp/imsf-receipts/definitely-missing.png"
+    job.pop("image_object_key", None)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET status='completed' WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+
+    assert worker_main.process_job(job) == "completed"
+    with db_engine.connect() as conn:
+        status, error = conn.execute(
+            text("SELECT status, error_message FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).first()
+    assert status == "completed"
+    assert error is None
+
+
 def test_malformed_ocr_response_is_retried_as_provider_failure(db_engine, monkeypatch):
     import worker.main as worker_main
 
