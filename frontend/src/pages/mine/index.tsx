@@ -32,7 +32,9 @@ export default function Mine() {
   })
   const households = householdsQuery.data ?? []
   const current = households.find((h) => h.id === session.currentHouseholdId)
-  const showCreateHousehold = householdsQuery.isSuccess && households.length === 0
+  // The session already knows a household created during this onboarding even
+  // when the shared query cache still holds the pre-creation empty response.
+  const showCreateHousehold = householdsQuery.isSuccess && households.length === 0 && session.households.length === 0
 
   const handleLogout = () => {
     logout()

@@ -62,6 +62,18 @@ describe('Mine page', () => {
     expect(taroMock.navigateTo).toHaveBeenCalledWith({ url: '/pages/notifications/index' })
   })
 
+  it('cache household rỗng không mở lại form khi session vừa có household', async () => {
+    vi.mocked(taroMock.request).mockResolvedValue({ statusCode: 200, data: [] })
+    useSessionStore.setState({
+      currentHouseholdId: 'h-new',
+      households: [{ id: 'h-new', name: '我们家' }],
+    })
+
+    renderMine()
+    expect(await screen.findByText('退出登录')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '创建家庭账本' })).toBeNull()
+  })
+
   it('account không có household có thể tạo household ngay từ Mine', async () => {
     useSessionStore.setState({ currentHouseholdId: null, households: [] })
     vi.mocked(taroMock.request)
