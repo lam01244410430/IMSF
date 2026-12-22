@@ -218,6 +218,131 @@ def test_idempotency(db_engine):
     assert n == 1
 
 
+def test_idempotency_falls_back_to_database_when_redis_mapping_is_lost(
+        db_engine):
+    from app.db import IDEMPOTENCY_PREFIX, get_redis
+
+    hid = mk_household()
+    key = f"test-{uuid.uuid4()}"
+    r1 = upload_fixture(hid, idem_key=key)
+    assert r1.status_code == 202, r1.text
+    rid = r1.json()["id"]
+    get_redis().delete(f"{IDEMPOTENCY_PREFIX}{hid}:{key}")
+
+    r2 = upload_fixture(hid, idem_key=key)
+    assert r2.status_code == 202, r2.text
+    assert r2.json()["id"] == rid
+    with db_engine.connect() as conn:
+        n = conn.execute(
+            text("SELECT count(*) FROM receipts WHERE household_id=:h"),
+            {"h": uuid.UUID(hid)},
+        ).scalar_one()
+    assert n == 1
+
+
+def test_idempotency_key_can_be_reused_after_24_hours(db_engine):
+    from app.db import IDEMPOTENCY_PREFIX, get_redis
+
+    hid = mk_household()
+    key = f"test-{uuid.uuid4()}"
+    r1 = upload_fixture(hid, idem_key=key)
+    assert r1.status_code == 202, r1.text
+    rid1 = r1.json()["id"]
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET created_at=now() - interval '25 hours'"
+                 " WHERE id=:rid"),
+            {"rid": uuid.UUID(rid1)},
+        )
+    get_redis().delete(f"{IDEMPOTENCY_PREFIX}{hid}:{key}")
+
+    r2 = upload_fixture(hid, idem_key=key)
+    assert r2.status_code == 202, r2.text
+    rid2 = r2.json()["id"]
+    assert rid2 != rid1
+    with db_engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT id, idempotency_key_hash FROM receipts"
+                 " WHERE household_id=:h ORDER BY created_at"),
+            {"h": uuid.UUID(hid)},
+        ).all()
+    assert len(rows) == 2
+    assert rows[0][0] == uuid.UUID(rid1)
+    assert rows[0][1] is None
+    assert rows[1][0] == uuid.UUID(rid2)
+    assert rows[1][1] is not None
+
+
+def test_migration_0017_imports_legacy_redis_idempotency_key(db_engine):
+    import hashlib
+
+    from alembic import command
+    from alembic.config import Config
+
+    from app.api.receipts import _idempotency_key_hash
+    from app.db import IDEMPOTENCY_PREFIX, get_redis
+
+    hid = mk_household()
+    key = f"legacy-{uuid.uuid4()}"
+    r = upload_fixture(hid, idem_key=key)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    redis_key = f"{IDEMPOTENCY_PREFIX}{hid}:{key}"
+    get_redis().set(redis_key, rid, ex=3600)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE receipts SET idempotency_key_hash=NULL"
+                 " WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        )
+
+    cfg = Config(str(REPO_ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(REPO_ROOT / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", _test_url())
+    try:
+        command.downgrade(cfg, "0016")
+        command.upgrade(cfg, "head")
+    finally:
+        get_redis().delete(redis_key)
+
+    with db_engine.connect() as conn:
+        copied = conn.execute(
+            text("SELECT idempotency_key_hash FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one()
+    assert copied == hashlib.sha256(key.encode("utf-8")).hexdigest()
+    assert copied == _idempotency_key_hash(key)
+
+
+def test_receipt_idempotency_hash_is_unique(db_engine):
+    from sqlalchemy.exc import IntegrityError
+
+    hid = mk_household()
+    key = f"test-{uuid.uuid4()}"
+    r = upload_fixture(hid, idem_key=key)
+    assert r.status_code == 202, r.text
+    with db_engine.connect() as conn:
+        key_hash = conn.execute(
+            text("SELECT idempotency_key_hash FROM receipts"
+                 " WHERE household_id=:h"),
+            {"h": uuid.UUID(hid)},
+        ).scalar_one()
+    assert key_hash
+
+    with pytest.raises(IntegrityError) as errinfo:
+        with db_engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO receipts (id, household_id, image_url,"
+                     " image_object_key, idempotency_key_hash, total_amount,"
+                     " currency, status)"
+                     " VALUES (:id, :h, '/api/v2/receipts/x/image', NULL,"
+                     " :hash, 0, 'CNY', 'pending')"),
+                {"id": uuid.uuid4(), "h": uuid.UUID(hid), "hash": key_hash},
+            )
+    assert errinfo.value.orig.diag.constraint_name == (
+        "ux_receipts_household_idempotency")
+
+
 def test_upload_queue_failure_marks_failed_without_losing_receipt(db_engine, monkeypatch):
     import app.api.receipts as receipts_api
     from app.receipt_errors import OCR_QUEUE_UNAVAILABLE_MESSAGE
