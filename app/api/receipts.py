@@ -50,7 +50,7 @@ import logging
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -260,6 +260,17 @@ class ConfirmBody(BaseModel):
     # the client's draft was built from. First-party clients send it; older
     # clients may omit it for backwards compatibility.
     base_line_ids: list[uuid.UUID] | None = None
+
+
+def _fits_receipt_numeric(value: Decimal) -> bool:
+    """Whether a decimal fits Numeric(10, 2) without silent rounding."""
+    if not value.is_finite():
+        return False
+    try:
+        quantized = value.quantize(Decimal("0.01"))
+    except InvalidOperation:
+        return False
+    return value == quantized and abs(value) <= Decimal("99999999.99")
 
 
 def _load_master_map(conn) -> dict[str, dict]:
@@ -778,14 +789,26 @@ def confirm_receipt(receipt_id: uuid.UUID,
                     detail=f"line {key}: raw_name is required when"
                            " line_id is null")
             effective_raw = raw_input or existing_row[2]
-            if cl.quantity <= 0:
+            if not _fits_receipt_numeric(cl.quantity) or cl.quantity <= 0:
                 raise HTTPException(
                     status_code=422,
-                    detail=f"line {key}: quantity must be > 0")
-            if not (cl.unit or "").strip():
+                    detail=f"line {key}: quantity must be finite, > 0,"
+                           " have at most 2 decimal places and fit"
+                           " Numeric(10, 2)")
+            unit = (cl.unit or "").strip()
+            if not unit:
                 raise HTTPException(
                     status_code=422,
                     detail=f"line {key}: unit must not be empty")
+            if len(unit) > 20:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"line {key}: unit must be at most 20 characters")
+            if not _fits_receipt_numeric(cl.price):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"line {key}: price must be finite, have at most"
+                           " 2 decimal places and fit Numeric(10, 2)")
             if cl.price < 0 and cl.is_stock_item:
                 raise HTTPException(
                     status_code=422,
@@ -819,6 +842,7 @@ def confirm_receipt(receipt_id: uuid.UUID,
                 "line": cl,
                 "existing": existing_row,
                 "raw_name": effective_raw,
+                "unit": unit,
                 "canonical_id": canonical_id,
             })
 
@@ -842,7 +866,7 @@ def confirm_receipt(receipt_id: uuid.UUID,
                          " canonical_ingredient_id=:canon,"
                          " is_stock_item=:stock WHERE id=:lid"),
                     {"raw": item["raw_name"], "qty": cl.quantity,
-                     "unit": cl.unit.strip(), "price": cl.price,
+                     "unit": item["unit"], "price": cl.price,
                      "canon": item["canonical_id"],
                      "stock": cl.is_stock_item, "lid": cl.line_id},
                 )
@@ -856,7 +880,7 @@ def confirm_receipt(receipt_id: uuid.UUID,
                          " :price, :cur, :canon, :stock)"),
                     {"rid": receipt_id, "line_no": next_line_no,
                      "raw": item["raw_name"], "qty": cl.quantity,
-                     "unit": cl.unit.strip(), "price": cl.price,
+                     "unit": item["unit"], "price": cl.price,
                      "cur": row[7], "canon": item["canonical_id"],
                      "stock": cl.is_stock_item},
                 )

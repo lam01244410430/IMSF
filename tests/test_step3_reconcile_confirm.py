@@ -413,6 +413,20 @@ def test_confirm_validation_422(db_engine, monkeypatch):
     bad = {"lines": [dict(base["lines"][0], price=-1.00)]}
     assert client.post(f"/api/v2/receipts/{rid}/confirm", json=bad,
                        headers=SERVICE_HEADERS).status_code == 422
+    # Values must fit the receipt_lines schema without silent rounding or
+    # database errors.
+    bad_values = [
+        {"unit": "x" * 21},
+        {"quantity": 1.234},
+        {"quantity": 100000000},
+        {"price": 1.234},
+        {"price": 100000000},
+    ]
+    for override in bad_values:
+        bad = {"lines": [dict(base["lines"][0], **override)]}
+        r = client.post(f"/api/v2/receipts/{rid}/confirm", json=bad,
+                        headers=SERVICE_HEADERS)
+        assert r.status_code == 422, (override, r.status_code, r.text)
     # ... but a negative price IS allowed on a non-stock line.
     disc = {"lines": [dict(base["lines"][0], price=-1.00,
                            is_stock_item=False)]}
