@@ -20,7 +20,9 @@ Responses serialize BOTH ``name`` and ``type`` plus all other columns.
   household_size. When ``maintenance_interval_days`` changes AND
   ``last_maintained_at`` is set, ``next_maintenance_date`` is recomputed
   as ``last_maintained_at.date() + new interval`` (§6.4). Empty PATCH
-  returns 400 ("Nothing to update").
+  returns 400 ("Nothing to update"). ``type`` is bounded to the
+  VARCHAR(50) schema and ``name`` to VARCHAR(200); maintenance ``cost``
+  must fit Numeric(10, 2) exactly before any database write.
 - DELETE /api/v2/equipments/{id}: 204 only when the equipment has NO
   maintenance logs; logs exist -> 409. (The design does not specify
   this rule; the parent brief prescribes it.)
@@ -62,6 +64,7 @@ from app.auth import (Identity, require_auth,
                       require_household_member_403)
 from app.currencies import SUPPORTED_CURRENCIES
 from app.db import get_engine
+from app.numeric_validation import fits_numeric_10_2
 
 router = APIRouter(prefix="/api/v2/equipments", tags=["equipments"])
 
@@ -215,6 +218,23 @@ def _validate_currency(currency: str | None) -> None:
             status_code=422, detail=f"currency must be one of {', '.join(CURRENCIES)}")
 
 
+def _validate_equipment_text(name: str | None, equipment_type: str | None) -> None:
+    if name is not None and len(name) > 200:
+        raise HTTPException(status_code=422,
+                            detail="name must be at most 200 characters")
+    if equipment_type is not None and len(equipment_type) > 50:
+        raise HTTPException(status_code=422,
+                            detail="type must be at most 50 characters")
+
+
+def _validate_maintenance_cost(cost: Decimal | None) -> None:
+    if cost is not None and not fits_numeric_10_2(cost):
+        raise HTTPException(
+            status_code=422,
+            detail="cost must be finite, have at most 2 decimal places"
+                   " and fit Numeric(10, 2)")
+
+
 @router.get("")
 def list_equipments(household_id: uuid.UUID = Query(...),
                     ident: Identity = Depends(require_auth)):
@@ -237,6 +257,7 @@ def create_equipment(body: EquipmentCreate,
     require_household_member_403(body.household_id, ident)
     if body.type is None or not body.type.strip():
         raise HTTPException(status_code=400, detail="type is required")
+    _validate_equipment_text(body.name, body.type)
     engine = get_engine()
     with engine.begin() as conn:
         today = _household_today(conn, body.household_id)
@@ -272,6 +293,7 @@ def patch_equipment(equipment_id: uuid.UUID,
     _validate_usage_intensity(body.usage_intensity)
     if body.type is not None and not body.type.strip():
         raise HTTPException(status_code=400, detail="type is required")
+    _validate_equipment_text(body.name, body.type)
     engine = get_engine()
     with engine.begin() as conn:
         row = _load_equipment_or_404(conn, equipment_id)
@@ -352,6 +374,7 @@ def log_maintenance(equipment_id: uuid.UUID,
                     body: MaintenanceCreate,
                     ident: Identity = Depends(require_auth)):
     _validate_currency(body.currency)
+    _validate_maintenance_cost(body.cost)
     if body.cost is not None and body.currency is None:
         # §5.4: cost without currency -> 400.
         raise HTTPException(
