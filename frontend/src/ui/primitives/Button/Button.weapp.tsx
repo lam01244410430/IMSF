@@ -1,5 +1,5 @@
 /**
- * Button — WeChat Mini Program (NutUI React 3.0.20).
+ * Button — WeChat Mini Program (NutUI React 4.0.0).
  * NutUI Button KHÔNG nhận aria-label / data-testid trong kiểu của nó nên
  * 2 props đó chỉ có tác dụng ở bản H5 (xem Button.h5.tsx).
  */

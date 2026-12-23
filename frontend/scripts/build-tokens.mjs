@@ -8,14 +8,15 @@
  * cú pháp TypeScript "erasable").
  *
  * Mapping NutUI (§3.6) đã hiệu chỉnh theo Gate 0 (kiểm chứng trên
- * @nutui/nutui-react-taro@3.0.20 đã cài, dist/styles/variables.scss):
+ * @nutui/nutui-react-taro@4.0.0 đã cài, dist/styles/variables.scss):
  * - onSurfaceVariant -> --nutui-color-text-help (KHÔNG có
- *   --nutui-color-text-secondary trong 3.0.20).
+ *   --nutui-color-text-secondary trong 4.0.0).
  * - cỡ chữ gốc -> --nutui-font-size-base (KHÔNG có --nutui-base-font-size).
  * - radius -> --nutui-button-border-radius (KHÔNG có
  *   --nutui-border-radius-base).
- * - KHÔNG sinh --nutui-color-primary-light (không tồn tại; chỉ có
- *   --nutui-color-primary-light-pressed).
+ * - KHÔNG sinh --nutui-color-primary-light: biến này tồn tại từ 4.0.0,
+ *   nhưng primitive Button hiện không expose fill="light"; thêm mapping
+ *   khi variant đó được dùng.
  * - KHÔNG sinh --nutui-font-family (chỉ là SCSS var, không phải CSS var);
  *   font stack đặt trên :root trong tokens.css để NutUI kế thừa.
  */
@@ -85,7 +86,7 @@ const nutuiVars = [
   ['--nutui-color-primary-pressed', c.accentDark],
   ['--nutui-color-primary-disabled', c.accentContainer],
   ['--nutui-color-text', c.onSurface],
-  // Gate 0: slot text phụ của NutUI 3.0.20 là --nutui-color-text-help.
+  // Gate 0: slot text phụ của NutUI 4.0.0 là --nutui-color-text-help.
   ['--nutui-color-text-help', c.onSurfaceVariant],
   ['--nutui-color-text-disabled', c.textDisabled],
   ['--nutui-color-border', c.divider],

@@ -1,5 +1,5 @@
 /**
- * Progress — WeChat Mini Program (NutUI React 3.0.20 Progress).
+ * Progress — WeChat Mini Program (NutUI React 4.0.0 Progress).
  * Indeterminate: NutUI không có variant riêng — dùng active (chạy liên tục).
  */
 import { Progress as NutProgress } from '@nutui/nutui-react-taro'

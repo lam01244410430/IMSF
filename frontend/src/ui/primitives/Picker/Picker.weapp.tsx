@@ -1,5 +1,5 @@
 /**
- * Picker — WeChat Mini Program (NutUI React 3.0.20 Picker, 1 cột).
+ * Picker — WeChat Mini Program (NutUI React 4.0.0 Picker, 1 cột).
  */
 import { Picker as NutPicker } from '@nutui/nutui-react-taro'
 import type { PickerProps } from './Picker.types'

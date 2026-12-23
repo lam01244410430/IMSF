@@ -1,5 +1,5 @@
 /**
- * Toast — WeChat Mini Program (NutUI React 3.0.20 Toast imperative).
+ * Toast — WeChat Mini Program (NutUI React 4.0.0 Toast imperative).
  * Toast.show(selector, options) bắn custom event tới Toast đã mount với
  * cùng id — ToastHost phải được mount ở app shell (Step 4).
  */

@@ -1,6 +1,6 @@
 /**
- * TabBar — WeChat Mini Program (NutUI React 3.0.20 Tabbar + FAB tự làm).
- * LỆCH NHỎ so với doc §4.1: @nutui/icons-react-taro 3.0.2 KHÔNG có icon
+ * TabBar — WeChat Mini Program (NutUI React 4.0.0 Tabbar + FAB tự làm).
+ * LỆCH NHỎ so với doc §4.1: @nutui/icons-react-taro 4.1.0 KHÔNG có icon
  * tủ lạnh / sách / mũ đầu bếp — dùng Store (冰箱) và List (菜谱) gần nhất;
  * label chữ vẫn đúng spec, icon chỉ là phụ trợ.
  */

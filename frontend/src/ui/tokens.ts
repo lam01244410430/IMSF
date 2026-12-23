@@ -16,16 +16,17 @@
  * (muiTheme.ts, tokens.css, nutui.css sinh ra) đều đọc từ đây. ESLint cấm
  * hex literal ngoài src/ui/**.
  *
- * GHI CHÚ GATE 0 (2026-11-21, kiểm chứng trên @nutui/nutui-react-taro@3.0.20
- * đã cài, file dist/styles/variables.scss — 862 biến --nutui-*):
+ * GHI CHÚ GATE 0 (2026-11-21, cập nhật kiểm chứng trên
+ * @nutui/nutui-react-taro@4.0.0, dist/styles/variables.scss + variables-core.scss):
  * - `--nutui-color-text-secondary` KHÔNG tồn tại (doc §3.6 ghi ✅ là sai);
  *   slot text phụ của NutUI là `--nutui-color-text-help` (mặc định #888b94).
  * - `--nutui-base-font-size` KHÔNG tồn tại; slot cỡ chữ gốc là
  *   `--nutui-font-size-base` (mặc định 14px).
  * - `--nutui-border-radius-base` KHÔNG tồn tại; radius đặt theo từng
  *   component (vd `--nutui-button-border-radius` — đã xác nhận tồn tại).
- * - `--nutui-color-primary-light` KHÔNG tồn tại (chỉ có
- *   `--nutui-color-primary-light-pressed`).
+ * - `--nutui-color-primary-light` tồn tại từ 4.0.0 nhưng chưa được override
+ *   vì primitive Button hiện không expose variant fill="light"; thêm mapping
+ *   trước khi dùng variant đó.
  * - `--nutui-font-family` KHÔNG phải CSS var (chỉ là SCSS var $font-family);
  *   font stack đặt trên phần tử root của app thay vì qua biến NutUI.
  * - `--nutui-brand-color` không tồn tại (đúng như doc §3.6 ghi ❌).
