@@ -305,6 +305,14 @@ async def upload_receipt(
         raise HTTPException(
             status_code=400,
             detail="Image must be jpg, png or webp")
+    if store_name is not None:
+        store_name = store_name.strip()
+        if not store_name:
+            store_name = None
+        elif len(store_name) > 200:
+            raise HTTPException(
+                status_code=400,
+                detail="store_name must be at most 200 characters")
     content = await image.read(MAX_IMAGE_BYTES + 1)
     if len(content) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=400,

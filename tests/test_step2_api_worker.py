@@ -741,6 +741,34 @@ def test_upload_validation(db_engine):
     assert r.status_code == 400
     with db_engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM receipts")).scalar_one() == before
+    # Store names are bounded by the database column; reject overlong input as
+    # a client error before storage/database side effects instead of a 500.
+    long_store_name = "x" * 201
+    with open(FIXTURES / "synthetic_receipt.png", "rb") as fh:
+        r = client.post("/api/v2/receipts",
+                        data={"household_id": hid, "store_name": long_store_name},
+                        files={"image": ("x.png", fh, "image/png")},
+                        headers=SERVICE_HEADERS)
+    assert r.status_code == 400
+    assert "store_name" in r.json()["detail"]
+    with db_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM receipts")).scalar_one() == before
+
+    bounded_store_name = "  " + "店" * 200 + "  "
+    with open(FIXTURES / "synthetic_receipt.png", "rb") as fh:
+        r = client.post("/api/v2/receipts",
+                        data={"household_id": hid, "store_name": bounded_store_name},
+                        files={"image": ("x.png", fh, "image/png")},
+                        headers=SERVICE_HEADERS)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    _pop_receipt_job(rid)
+    with db_engine.connect() as conn:
+        stored_name = conn.execute(
+            text("SELECT store_name FROM receipts WHERE id=:rid"),
+            {"rid": uuid.UUID(rid)},
+        ).scalar_one()
+    assert stored_name == "店" * 200
     # Oversize content is rejected; the API reads at most MAX_IMAGE_BYTES + 1
     # rather than copying an unbounded upload into memory first.
     oversized = b"x" * (10 * 1024 * 1024 + 1)
