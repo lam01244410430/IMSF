@@ -10,7 +10,7 @@
     "framework": "React"
   },
   "scripts": {
-    "prepare": "husky",
+    "prepare": "cd .. && husky frontend/.husky",
     "new": "taro new",
     "build:weapp": "taro build --type weapp",
     "dev:weapp": "npm run build:weapp -- --watch",
