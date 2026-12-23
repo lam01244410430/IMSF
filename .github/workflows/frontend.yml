@@ -85,6 +85,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install dependencies
         run: npm ci
+      - name: Audit production dependencies
+        run: npm audit --omit=dev
       - name: Typecheck
         run: npm run typecheck
       - name: Lint
