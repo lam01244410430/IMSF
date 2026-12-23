@@ -180,6 +180,25 @@ describe('auth client', () => {
     expect(getStoredHouseholdName()).toBe('Home')
   })
 
+  it('loginWithEmail preserves a stored household that still belongs to the user', async () => {
+    setStoredHouseholdId('h2')
+    setStoredHouseholdName('Old cached name')
+    fetchMock().mockResolvedValueOnce(
+      jsonResponse(200, {
+        access_token: 'a1',
+        refresh_token: 'r1',
+        user: { id: 'u1', email: 'a@b.c', name: 'A' },
+        households: [
+          { id: 'h1', name: 'First Home' },
+          { id: 'h2', name: 'Chosen Home' },
+        ],
+      }),
+    )
+    await loginWithEmail('a@b.c', 'secret')
+    expect(getStoredHouseholdId()).toBe('h2')
+    expect(getStoredHouseholdName()).toBe('Chosen Home')
+  })
+
   it('loginWithEmail stores the email local part as the name when name is missing (Phase 4)', async () => {
     fetchMock().mockResolvedValueOnce(
       jsonResponse(200, {

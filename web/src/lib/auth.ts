@@ -360,9 +360,12 @@ function storeAuthResponse(data: AuthResponse): void {
   setStoredUserEmail(data.user?.email)
   storeUserName(data.user)
   if (data.households.length > 0) {
-    setStoredHouseholdId(data.households[0].id)
-    if (data.households[0].name) {
-      setStoredHouseholdName(data.households[0].name)
+    const stored = getStoredHouseholdId()
+    const household =
+      data.households.find((item) => item.id === stored) ?? data.households[0]
+    setStoredHouseholdId(household.id)
+    if (household.name) {
+      setStoredHouseholdName(household.name)
     }
   } else {
     // A fresh auth response with no households is authoritative for this
@@ -374,8 +377,8 @@ function storeAuthResponse(data: AuthResponse): void {
   }
 }
 
-/** Email login (Phase 2, migration 0006). Stores both tokens and the
- *  first household id when the backend returns households. */
+/** Email login (Phase 2, migration 0006). Stores both tokens and keeps the
+ *  stored household when it is still one of the user's households. */
 export async function loginWithEmail(
   email: string,
   password: string,
