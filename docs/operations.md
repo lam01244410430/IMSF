@@ -109,9 +109,14 @@ same secret variables; never print or commit those values.
 - Endpoints `POST /api/v2/auth/email/register` and `/login`; passwords are
   argon2id hashes (`password_hash` column). **No email verification in v1**
   (no SMTP) and **no forgot/reset/change-password endpoint**.
-- **Admin password reset (server-side only):**
-  `/home/ubuntu/IMSF/scripts/admin_reset_password.py` — run on the server
-  over SSH. There is no HTTP reset flow.
+- **Admin password reset (manual operator command only):** run
+  `python scripts/admin_reset_password.py --email user@example.com` against
+  the production database as an Altare command job or equivalent operator
+  shell. Provide the temporary password through the temporary secret
+  environment variable `IMSF_ADMIN_RESET_PASSWORD` (remove it after use) or
+  type it at the hidden interactive prompt twice. Never pass it as a
+  command-line argument: argv can leak through shell history, process
+  listings and command-job logs. There is no HTTP reset flow.
 - **Two separate user rows:** a person with both a WeChat account and an
   email account has **two separate rows in `users`** in v1 (no linking).
 - **Rate limiting/lockout:** from migration 0015, PostgreSQL table
@@ -135,9 +140,9 @@ same secret variables; never print or commit those values.
 - **GPU host `qwen-gpu-server` is OFF** on Lam's order (since 2026-11-21).
   Do not start it without Lam's explicit order; its external IP is
   ephemeral and may change on restart.
-- While the GPU is off, **live `/knowledge` search returns 500** (the
-  embedding service is unreachable). Re-check citations when Lam restarts
-  the GPU. Everything else on the website works without the GPU.
+- While the GPU is off, **live `/knowledge` search returns a controlled 503**
+  because the embedding service is unreachable. Re-check citations when Lam
+  restarts the GPU. Everything else on the website works without the GPU.
 
 ## Web browser hardening headers
 
@@ -160,8 +165,9 @@ same secret variables; never print or commit those values.
   variable definitions.
 - **Theme choice:** localStorage `imsf.theme` (`light` | `dark`),
   default light. An inline script in `web/index.html` applies it
-  before first paint (no flash of the wrong theme). If a CSP is ever
-  added, that script needs `'unsafe-inline'` or a hash.
+  before first paint (no flash of the wrong theme). The production CSP
+  allows that one script by SHA-256 hash rather than `'unsafe-inline'`;
+  update the hash in `web/vercel.json` whenever the script changes.
   `prefers-color-scheme` is never consulted anywhere.
 - **Toggle:** in every header (landing, public, auth, app topbar) +
   the 我的 page (segmented 外观 control). Both read the same
