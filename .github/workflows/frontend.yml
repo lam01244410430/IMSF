@@ -19,7 +19,7 @@
 #   build webpack5 nên flag này an toàn.
 # - `frontend/package-lock.json` cố ý không giữ optional dependency
 #   `@jmfe/npm-usage-stats-tool` của `@nutui/nutui-react-taro`: gói này đã
-#   biến mất khỏi npm registry, còn npm ci vẫn fail validation khi lock
+#   biến mất khỏi npm registry, còn npm 11+ fail validation khi lock
 #   tham chiếu tới nó. Không thêm lại trừ khi npm resolve được package đó.
 # - KHÔNG dùng `--registry=https://registry.npmmirror.com` trên CI:
 #   run đầu (66ae73b) fail ở bước Install trên GitHub runner trong khi cùng
