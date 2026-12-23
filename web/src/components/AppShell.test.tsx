@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from './AppShell'
@@ -9,6 +9,7 @@ import {
   setStoredHouseholdName,
   setStoredUserName,
   setTokens,
+  selectStoredHousehold,
   USER_PROFILE_UPDATED_EVENT,
 } from '../lib/auth'
 
@@ -447,5 +448,72 @@ describe('AppShell first-household onboarding', () => {
     expect(
       fetchMock.mock.calls.filter(([url]) => String(url) === '/api/v2/households').length,
     ).toBeGreaterThanOrEqual(2)
+  })
+})
+
+
+describe('AppShell household selection propagation', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    resetAuthState()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('updates sidebar and topbar household metadata when the user switches households', async () => {
+    const first = {
+      id: '11111111-2222-3333-4444-555555555555',
+      name: '我们家',
+      default_currency: 'CNY',
+      timezone: 'Asia/Shanghai',
+      locale: 'zh-CN',
+      created_at: null,
+      role: 'owner',
+    }
+    const second = {
+      id: '22222222-2222-3333-4444-555555555555',
+      name: '娘家',
+      default_currency: 'VND',
+      timezone: 'Asia/Ho_Chi_Minh',
+      locale: 'vi',
+      created_at: null,
+      role: 'member',
+    }
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(first.id)
+    setStoredHouseholdName(first.name)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        if (String(input) === '/api/v2/households') {
+          return Promise.resolve(new Response(JSON.stringify([first, second]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }))
+        }
+        return Promise.resolve(new Response('[]', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }))
+      }),
+    )
+
+    renderShell(['/app/dashboard'])
+    await waitFor(() => {
+      expect(document.querySelector('.app-sidebar-footer')?.textContent).toBe('家庭 我们家')
+    })
+    expect(document.querySelector('.app-topbar')?.textContent).toContain('CNY')
+    expect(document.querySelector('.app-topbar')?.textContent).toContain('Asia/Shanghai')
+
+    act(() => {
+      selectStoredHousehold(second)
+    })
+
+    expect(document.querySelector('.app-sidebar-footer')?.textContent).toBe('家庭 娘家')
+    expect(document.querySelector('.app-topbar')?.textContent).toContain('VND')
+    expect(document.querySelector('.app-topbar')?.textContent).toContain('Asia/Ho_Chi_Minh')
   })
 })

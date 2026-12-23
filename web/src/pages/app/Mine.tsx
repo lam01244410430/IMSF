@@ -3,7 +3,8 @@
  * (from the login/register response, else the email local part --
  * never the raw user id, Phase 4 F-06) and the email stored at login
  * when available; household info from GET /households; logout
- * button. Links to the receipts list and to equipment maintenance
+ * button, and a household switcher when the account belongs to more than
+ * one household. Links to the receipts list and to equipment maintenance
  * (which has no sidebar item).
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -12,9 +13,11 @@ import { Link, useNavigate } from 'react-router'
 import {
   ApiError,
   changeEmailPassword,
+  getStoredHouseholdId,
   getStoredUserEmail,
   getStoredUserName,
   logout,
+  selectStoredHousehold,
   updateProfileName,
 } from '../../lib/auth'
 import type { Dict } from '../../lib/i18n'
@@ -33,6 +36,7 @@ export function MinePage() {
     (getStoredUserEmail()?.split('@')[0]?.trim() || null)
   const email = getStoredUserEmail()
   const [households, setHouseholds] = useState<Household[]>([])
+  const [selectedHouseholdId, setSelectedHouseholdId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   // Admin link (Dashboard Phase C, contract §5): the "管理后台" link
@@ -90,6 +94,13 @@ export function MinePage() {
   const handleLogout = () => {
     logout()
     navigate('/login', { replace: true })
+  }
+
+  function handleHouseholdSelect(householdId: string) {
+    const household = households.find((item) => item.id === householdId)
+    if (!household) return
+    selectStoredHousehold(household)
+    setSelectedHouseholdId(household.id)
   }
 
   async function handleProfileSave(event: FormEvent) {
@@ -151,6 +162,10 @@ export function MinePage() {
       setChangingPassword(false)
     }
   }
+
+  const activeHouseholdId = selectedHouseholdId ?? getStoredHouseholdId()
+  const currentHousehold =
+    households.find((household) => household.id === activeHouseholdId) ?? households[0]
 
   return (
     <div className="page">
@@ -280,6 +295,24 @@ export function MinePage() {
         {loading && <LoadingSkeleton label="加载中…" />}
         {error && <p className="page-error">{error}</p>}
         {!loading && households.length === 0 && <p className="page-empty">暂无家庭</p>}
+        {!loading && households.length > 1 ? (
+          <div className="auth-field mine-household-switch">
+            <label htmlFor="mine-household-select">{t['mine.switchHousehold']}</label>
+            <select
+              id="mine-household-select"
+              value={currentHousehold.id}
+              onChange={(event) => {
+                handleHouseholdSelect(event.target.value)
+              }}
+            >
+              {households.map((household) => (
+                <option key={household.id} value={household.id}>
+                  {household.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
         <dl className="mine-list">
           {households.map((h) => (
             <div key={h.id}>

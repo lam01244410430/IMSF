@@ -5,6 +5,7 @@ import { MinePage } from './Mine'
 import {
   STORAGE_KEYS,
   resetAuthState,
+  setStoredHouseholdId,
   setStoredUserName,
   setTokens,
 } from '../../lib/auth'
@@ -17,6 +18,16 @@ const HOUSEHOLD = {
   locale: 'zh-CN',
   created_at: null,
   role: 'owner',
+}
+
+const SECOND_HOUSEHOLD = {
+  id: '22222222-2222-2222-2222-222222222222',
+  name: '娘家',
+  default_currency: 'VND',
+  timezone: 'Asia/Ho_Chi_Minh',
+  locale: 'vi',
+  created_at: null,
+  role: 'member',
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -360,5 +371,45 @@ describe('MinePage display-name editing', () => {
     expect(window.localStorage.getItem(STORAGE_KEYS.userName)).toBe('Old Name')
     const values = Array.from(document.querySelectorAll('.mine-list dd')).map((el) => el.textContent)
     expect(values[0]).toBe('Old Name')
+  })
+})
+
+
+describe('MinePage household switching', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    resetAuthState()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('stores the explicitly selected household and updates the select value', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(HOUSEHOLD.id)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (url.startsWith('/api/v2/households'))
+          return Promise.resolve(jsonResponse([HOUSEHOLD, SECOND_HOUSEHOLD]))
+        return Promise.resolve(jsonResponse(null, 404))
+      }),
+    )
+    render(
+      <MemoryRouter>
+        <MinePage />
+      </MemoryRouter>,
+    )
+
+    const select = await screen.findByLabelText('切换家庭账本')
+    expect((select as HTMLSelectElement).value).toBe(HOUSEHOLD.id)
+    fireEvent.change(select, { target: { value: SECOND_HOUSEHOLD.id } })
+
+    expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(SECOND_HOUSEHOLD.id)
+    expect(window.localStorage.getItem(STORAGE_KEYS.householdName)).toBe('娘家')
+    expect((select as HTMLSelectElement).value).toBe(SECOND_HOUSEHOLD.id)
   })
 })

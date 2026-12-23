@@ -5,11 +5,7 @@
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createHousehold, type Household } from '../lib/api'
-import {
-  isLoggedIn,
-  setStoredHouseholdId,
-  setStoredHouseholdName,
-} from '../lib/auth'
+import { isLoggedIn, selectStoredHousehold } from '../lib/auth'
 import { useLanguage, type Dict } from '../lib/i18n'
 
 export function HouseholdOnboarding({
@@ -45,8 +41,7 @@ export function HouseholdOnboarding({
       // the client-side effects: restoring household selection after logout
       // would undo part of logout.
       if (!mountedRef.current || !isLoggedIn()) return
-      setStoredHouseholdId(household.id)
-      setStoredHouseholdName(household.name)
+      selectStoredHousehold(household)
       onCreated(household)
     } catch {
       if (mountedRef.current) setErrorKey('household.createFailed')
