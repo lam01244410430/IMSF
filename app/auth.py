@@ -161,6 +161,16 @@ def get_admin_user_ids() -> set[uuid.UUID]:
     return ids
 
 
+def _uuid_subject(payload: dict) -> uuid.UUID | None:
+    sub = payload.get("sub")
+    if not isinstance(sub, str):
+        return None
+    try:
+        return uuid.UUID(sub)
+    except ValueError:
+        return None
+
+
 def require_auth(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> Identity:
@@ -178,9 +188,8 @@ def require_auth(
         raise HTTPException(status_code=401, detail="Invalid token")
     if payload.get("typ") != "access":
         raise HTTPException(status_code=401, detail="Not an access token")
-    try:
-        user_id = uuid.UUID(payload["sub"])
-    except (KeyError, ValueError):
+    user_id = _uuid_subject(payload)
+    if user_id is None:
         raise HTTPException(status_code=401, detail="Invalid token")
     _check_user_auth(user_id, payload.get("ver"))
     return Identity(user_id, via_service_token=False)
@@ -210,9 +219,8 @@ def optional_auth(
         return None
     if payload.get("typ") != "access":
         return None
-    try:
-        user_id = uuid.UUID(payload["sub"])
-    except (KeyError, ValueError):
+    user_id = _uuid_subject(payload)
+    if user_id is None:
         return None
     try:
         _check_user_auth(user_id, payload.get("ver"))
