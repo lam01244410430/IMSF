@@ -402,6 +402,16 @@ def test_language_and_category_filters(db_engine):
                       params={"category": ""}).status_code == 400
 
 
+def test_parse_steps_accepts_a_legacy_json_string() -> None:
+    from app.api.recipes import _parse_steps
+
+    assert _parse_steps('[{"text": "Ướp thịt.", "image": "https://img"}, "Nướng"]') == [
+        {"text": "Ướp thịt.", "image": "https://img"},
+        {"text": "Nướng", "image": None},
+    ]
+    assert _parse_steps("not json") == []
+
+
 # --- detail ------------------------------------------------------------------
 
 def test_detail_full_and_404(db_engine):
