@@ -364,6 +364,13 @@ function storeAuthResponse(data: AuthResponse): void {
     if (data.households[0].name) {
       setStoredHouseholdName(data.households[0].name)
     }
+  } else {
+    // A fresh auth response with no households is authoritative for this
+    // account; stale selection from an earlier session/account must not
+    // survive it. Do not dispatch a switch event here: login/bootstrap
+    // corrections are not explicit household switches.
+    storageRemove(STORAGE_KEYS.household)
+    storageRemove(STORAGE_KEYS.householdName)
   }
 }
 
