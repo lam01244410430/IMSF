@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MinePage } from './Mine'
@@ -28,6 +28,20 @@ const SECOND_HOUSEHOLD = {
   locale: 'vi',
   created_at: null,
   role: 'member',
+}
+
+const OWNER_MEMBER = {
+  user_id: 'owner-user',
+  name: '户主',
+  role: 'owner',
+  joined_at: null,
+}
+
+const MEMBER_USER = {
+  user_id: 'member-user',
+  name: '小明',
+  role: 'member',
+  joined_at: null,
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -411,5 +425,174 @@ describe('MinePage household switching', () => {
     expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(SECOND_HOUSEHOLD.id)
     expect(window.localStorage.getItem(STORAGE_KEYS.householdName)).toBe('娘家')
     expect((select as HTMLSelectElement).value).toBe(SECOND_HOUSEHOLD.id)
+  })
+})
+
+describe('MinePage household invitations', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    resetAuthState()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function renderPage() {
+    return render(
+      <MemoryRouter>
+        <MinePage />
+      </MemoryRouter>,
+    )
+  }
+
+  function stubHouseholdApi(options?: {
+    joinResponse?: () => Response
+    initialHouseholds?: typeof HOUSEHOLD[]
+    activeInvites?: unknown[]
+  }) {
+    const invite = {
+      id: 'invite-1',
+      household_id: HOUSEHOLD.id,
+      code: '0123456789abcdef01234567',
+      expires_at: '2026-12-30T00:00:00+00:00',
+    }
+    const fetchMock = vi.fn((url: string, _options?: RequestInit) => {
+      if (url === `/api/v2/households/${HOUSEHOLD.id}/invites`) {
+        if ((_options?.method ?? 'GET') === 'POST') return Promise.resolve(jsonResponse(invite, 201))
+        return Promise.resolve(jsonResponse(options?.activeInvites ?? []))
+      }
+      if (url.startsWith(`/api/v2/households/${HOUSEHOLD.id}/invites/`)) {
+        return Promise.resolve(new Response(null, { status: 204 }))
+      }
+      if (url === `/api/v2/households/${HOUSEHOLD.id}/members`) {
+        return Promise.resolve(jsonResponse([OWNER_MEMBER, MEMBER_USER]))
+      }
+      if (url.startsWith(`/api/v2/households/${HOUSEHOLD.id}/members/`)) {
+        return Promise.resolve(new Response(null, { status: 204 }))
+      }
+      if (url === '/api/v2/households/join') {
+        return Promise.resolve(options?.joinResponse?.() ?? jsonResponse({ detail: 'invalid' }, 404))
+      }
+      if (url === '/api/v2/households') {
+        return Promise.resolve(jsonResponse(options?.initialHouseholds ?? [HOUSEHOLD]))
+      }
+      return Promise.resolve(jsonResponse(null, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return { fetchMock, invite }
+  }
+
+  it('owner generates a plaintext invite code for the active household', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(HOUSEHOLD.id)
+    const { fetchMock, invite } = stubHouseholdApi()
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '生成邀请码' }))
+
+    expect(await screen.findByText(invite.code)).toBeDefined()
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) => url === `/api/v2/households/${HOUSEHOLD.id}/invites`
+        && (init as RequestInit | undefined)?.method === 'POST',
+    )
+    expect(call).toBeDefined()
+    expect((call?.[1] as RequestInit).method).toBe('POST')
+  })
+
+  it('member households do not show the owner invite generator', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(SECOND_HOUSEHOLD.id)
+    stubHouseholdApi({ initialHouseholds: [SECOND_HOUSEHOLD] })
+    renderPage()
+
+    expect(await screen.findByLabelText('加入家庭账本')).toBeDefined()
+    expect(screen.queryByRole('button', { name: '生成邀请码' })).toBeNull()
+  })
+
+  it('joining with a code adds and selects the joined household', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(HOUSEHOLD.id)
+    const { fetchMock } = stubHouseholdApi({
+      joinResponse: () => jsonResponse(SECOND_HOUSEHOLD),
+    })
+    renderPage()
+
+    fireEvent.change(await screen.findByLabelText('加入家庭账本'), {
+      target: { value: ' 0123456789abcdef01234567 ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加入' }))
+
+    expect(await screen.findByText('已加入家庭账本。')).toBeDefined()
+    const call = fetchMock.mock.calls.find(([url]) => url === '/api/v2/households/join')
+    expect(JSON.parse((call?.[1] as RequestInit).body as string)).toEqual({
+      code: '0123456789abcdef01234567',
+    })
+    expect((await screen.findAllByText('娘家')).length).toBeGreaterThan(0)
+    expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(SECOND_HOUSEHOLD.id)
+    expect(window.localStorage.getItem(STORAGE_KEYS.householdName)).toBe('娘家')
+  })
+
+  it('invalid or expired invite codes show the localized failure', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(HOUSEHOLD.id)
+    stubHouseholdApi()
+    renderPage()
+
+    fireEvent.change(await screen.findByLabelText('加入家庭账本'), {
+      target: { value: '0123456789abcdef01234567' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加入' }))
+
+    expect(await screen.findByText('加入失败，请检查邀请码后重试。')).toBeDefined()
+    expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(HOUSEHOLD.id)
+  })
+
+  it('owner can remove a non-owner member after confirmation', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(HOUSEHOLD.id)
+    const confirmMock = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirmMock)
+    const { fetchMock } = stubHouseholdApi()
+    renderPage()
+
+    expect(await screen.findByText('户主')).toBeDefined()
+    expect(screen.getByText('小明')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: '移除' }))
+
+    expect(confirmMock).toHaveBeenCalledWith('确定移除该成员吗？其访问权限会立即停止；尚未使用的邀请需单独撤销。')
+    await waitFor(() => expect(screen.queryByText('小明')).toBeNull())
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) => url === `/api/v2/households/${HOUSEHOLD.id}/members/member-user`
+        && (init as RequestInit | undefined)?.method === 'DELETE',
+    )
+    expect(call).toBeDefined()
+  })
+
+  it('owner sees active invite metadata without plaintext and can revoke it', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(HOUSEHOLD.id)
+    const activeInvite = {
+      id: 'invite-active',
+      household_id: HOUSEHOLD.id,
+      created_at: '2026-12-23T00:00:00+00:00',
+      expires_at: '2026-12-30T00:00:00+00:00',
+    }
+    const { fetchMock } = stubHouseholdApi({ activeInvites: [activeInvite] })
+    renderPage()
+
+    expect(await screen.findByText('有效邀请')).toBeDefined()
+    expect(document.body.textContent).not.toContain('0123456789abcdef01234567')
+    fireEvent.click(screen.getByRole('button', { name: '撤销' }))
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: '撤销' })).toBeNull())
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) => url === `/api/v2/households/${HOUSEHOLD.id}/invites/invite-active`
+        && (init as RequestInit | undefined)?.method === 'DELETE',
+    )
+    expect(call).toBeDefined()
+    expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
   })
 })

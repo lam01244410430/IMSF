@@ -57,7 +57,7 @@ from app.passwords import hash_password  # noqa: E402
 client = TestClient(app)
 
 TRUNCATE_SQL = (
-    "TRUNCATE auth_rate_limits, admin_audit_events, job_runs, transactions,"
+    "TRUNCATE auth_rate_limits, household_invites, admin_audit_events, job_runs, transactions,"
     " shopping_lists, shopping_list_items,"
     " notifications, equipment_maintenance_logs,"
     " knowledge_documents, inventory_items, receipt_lines,"

@@ -145,7 +145,11 @@ Around that core, IMSF provides:
   household render optimistically while the shell verifies membership.
   Accounts with multiple households can switch the active ledger from the web
   我的 page; the shell chrome, notification bell and household-scoped hooks
-  follow that explicit selection, including its currency and timezone.
+  follow that explicit selection, including its currency and timezone. Owners
+  can generate single-use household invitation codes and other signed-in
+  accounts can join from the same page; only the SHA-256 hash is stored.
+  Owners can revoke unused invitations and remove non-owner members; because
+  membership is checked live, removed access ends immediately.
 - **Admin dashboard (Dashboard Phase C, 2026-11-22):** `/admin/*` is
   a separate area from the family app, with its own shell
   (`AdminShell` — the user `AppShell` sidebar is unchanged) and a
