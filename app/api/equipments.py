@@ -21,7 +21,9 @@ Responses serialize BOTH ``name`` and ``type`` plus all other columns.
   ``last_maintained_at`` is set, ``next_maintenance_date`` is recomputed
   as ``last_maintained_at.date() + new interval`` (§6.4). Empty PATCH
   returns 400 ("Nothing to update"). ``type`` is bounded to the
-  VARCHAR(50) schema and ``name`` to VARCHAR(200); maintenance ``cost``
+  VARCHAR(50) schema and ``name`` to VARCHAR(200); integer scheduling
+  fields are bounded to PostgreSQL integer and date arithmetic that
+  cannot be represented is rejected before writes; maintenance ``cost``
   must fit Numeric(10, 2) exactly before any database write.
 - DELETE /api/v2/equipments/{id}: 204 only when the equipment has NO
   maintenance logs; logs exist -> 409. (The design does not specify
@@ -164,6 +166,9 @@ def _load_equipment_or_404(conn, equipment_id: uuid.UUID):
     return row
 
 
+POSTGRES_INTEGER_MAX = 2147483647
+
+
 class EquipmentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -172,8 +177,10 @@ class EquipmentCreate(BaseModel):
     # Optional in the model so a missing value can be answered with
     # 400 (not Pydantic's 422) — device_type is NOT NULL in the DB.
     type: str | None = None
-    usage_per_week: int | None = Field(default=None, ge=0)
-    maintenance_interval_days: int | None = Field(default=None, gt=0)
+    usage_per_week: int | None = Field(default=None, ge=0,
+                                       le=POSTGRES_INTEGER_MAX)
+    maintenance_interval_days: int | None = Field(
+        default=None, gt=0, le=POSTGRES_INTEGER_MAX)
 
 
 class EquipmentPatch(BaseModel):
@@ -181,11 +188,14 @@ class EquipmentPatch(BaseModel):
 
     name: str | None = None
     type: str | None = None
-    usage_per_week: int | None = Field(default=None, ge=0)
-    maintenance_interval_days: int | None = Field(default=None, gt=0)
+    usage_per_week: int | None = Field(default=None, ge=0,
+                                       le=POSTGRES_INTEGER_MAX)
+    maintenance_interval_days: int | None = Field(
+        default=None, gt=0, le=POSTGRES_INTEGER_MAX)
     status: str | None = None
     usage_intensity: str | None = None
-    household_size: int | None = Field(default=None, gt=0)
+    household_size: int | None = Field(default=None, gt=0,
+                                       le=POSTGRES_INTEGER_MAX)
 
 
 class MaintenanceCreate(BaseModel):
@@ -233,6 +243,15 @@ def _validate_maintenance_cost(cost: Decimal | None) -> None:
             status_code=422,
             detail="cost must be finite, have at most 2 decimal places"
                    " and fit Numeric(10, 2)")
+
+
+def _date_after_days(base: date, days: int) -> date:
+    try:
+        return base + timedelta(days=days)
+    except OverflowError:
+        raise HTTPException(
+            status_code=422,
+            detail="maintenance_interval_days is too large") from None
 
 
 @router.get("")
@@ -329,8 +348,8 @@ def patch_equipment(equipment_id: uuid.UUID,
                 and row[5] is not None):
             # §6.4: recompute the next date from the last maintenance
             # when the interval changes.
-            next_date = (row[5].date()
-                         + timedelta(days=body.maintenance_interval_days))
+            next_date = _date_after_days(
+                row[5].date(), body.maintenance_interval_days)
             sets.append("next_maintenance_date=:next_date")
             params["next_date"] = next_date
         sets.append("updated_at=now()")
@@ -389,7 +408,7 @@ def log_maintenance(equipment_id: uuid.UUID,
         require_household_member_403(uuid.UUID(str(row[1])), ident)
         today = _household_today(conn, uuid.UUID(str(row[1])))
         interval = row[11]  # maintenance_interval_days
-        next_date = (performed_at.date() + timedelta(days=interval)
+        next_date = (_date_after_days(performed_at.date(), interval)
                      if interval is not None else None)
         log_row = conn.execute(
             text(f"INSERT INTO equipment_maintenance_logs (equipment_id,"
