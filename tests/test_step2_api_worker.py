@@ -8,6 +8,7 @@ by the live curl gates, not by pytest), and once as a real subprocess
 to prove a bad job fails the receipt without killing the worker.
 """
 
+import io
 import json
 import os
 import subprocess
@@ -730,6 +731,30 @@ def test_upload_validation(db_engine):
                     files={"image": ("x.txt", b"hello", "text/plain")},
                     headers=SERVICE_HEADERS)
     assert r.status_code == 400
+    # Valid-looking extension but non-image/corrupt content -> 400 before
+    # storage, database or queue side effects.
+    with db_engine.connect() as conn:
+        before = conn.execute(text("SELECT count(*) FROM receipts")).scalar_one()
+    r = client.post("/api/v2/receipts", data={"household_id": hid},
+                    files={"image": ("x.png", b"not an image", "image/png")},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 400
+    with db_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM receipts")).scalar_one() == before
+    # Oversize content is rejected; the API reads at most MAX_IMAGE_BYTES + 1
+    # rather than copying an unbounded upload into memory first.
+    oversized = b"x" * (10 * 1024 * 1024 + 1)
+    r = client.post("/api/v2/receipts", data={"household_id": hid},
+                    files={"image": ("x.png", oversized, "image/png")},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 400
+    assert "exceeds 10MB" in r.json()["detail"]
+    # A real PNG renamed .jpg is also rejected: content must match extension.
+    with open(FIXTURES / "synthetic_receipt.png", "rb") as fh:
+        r = client.post("/api/v2/receipts", data={"household_id": hid},
+                        files={"image": ("x.jpg", fh, "image/jpeg")},
+                        headers=SERVICE_HEADERS)
+    assert r.status_code == 400
     # Household that is not the caller's -> 400.
     with open(FIXTURES / "synthetic_receipt.png", "rb") as fh:
         r = client.post("/api/v2/receipts",
@@ -737,6 +762,33 @@ def test_upload_validation(db_engine):
                         files={"image": ("x.png", fh, "image/png")},
                         headers=SERVICE_HEADERS)
     assert r.status_code == 400
+
+
+def test_receipt_image_format_validation_accepts_real_jpeg_and_webp():
+    from PIL import Image
+    from app.api.receipts import validate_receipt_image
+
+    for image_format, ext in (("JPEG", ".jpg"), ("WEBP", ".webp")):
+        output = io.BytesIO()
+        Image.new("RGB", (2, 2), "white").save(output, image_format)
+        assert validate_receipt_image(output.getvalue(), ext) is True
+
+
+def test_receipt_image_validation_rejects_decompression_bomb_dimensions(monkeypatch):
+    from PIL import Image
+    from app.api import receipts as receipts_api
+
+    warning_range = io.BytesIO()
+    Image.new("RGB", (3, 3), "white").save(warning_range, "PNG")
+    monkeypatch.setattr(receipts_api.Image, "MAX_IMAGE_PIXELS", 8)
+    with pytest.warns(Image.DecompressionBombWarning):
+        assert receipts_api.validate_receipt_image(
+            warning_range.getvalue(), ".png") is False
+
+    error_range = io.BytesIO()
+    Image.new("RGB", (5, 5), "white").save(error_range, "PNG")
+    assert receipts_api.validate_receipt_image(
+        error_range.getvalue(), ".png") is False
 
 
 def test_auth_wechat_503_and_refresh(db_engine, monkeypatch):
