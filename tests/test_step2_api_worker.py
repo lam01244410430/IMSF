@@ -778,11 +778,17 @@ def test_receipt_image_validation_rejects_decompression_bomb_dimensions(monkeypa
     from PIL import Image
     from app.api import receipts as receipts_api
 
-    output = io.BytesIO()
-    Image.new("RGB", (3, 3), "white").save(output, "PNG")
+    warning_range = io.BytesIO()
+    Image.new("RGB", (3, 3), "white").save(warning_range, "PNG")
     monkeypatch.setattr(receipts_api.Image, "MAX_IMAGE_PIXELS", 8)
     with pytest.warns(Image.DecompressionBombWarning):
-        assert receipts_api.validate_receipt_image(output.getvalue(), ".png") is False
+        assert receipts_api.validate_receipt_image(
+            warning_range.getvalue(), ".png") is False
+
+    error_range = io.BytesIO()
+    Image.new("RGB", (5, 5), "white").save(error_range, "PNG")
+    assert receipts_api.validate_receipt_image(
+        error_range.getvalue(), ".png") is False
 
 
 def test_auth_wechat_503_and_refresh(db_engine, monkeypatch):

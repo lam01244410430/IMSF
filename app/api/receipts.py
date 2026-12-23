@@ -101,9 +101,10 @@ def validate_receipt_image(content: bytes, ext: str) -> bool:
             if max_pixels and width * height > max_pixels:
                 return False
             probe.verify()
-    except (UnidentifiedImageError, OSError, ValueError):
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError,
+            Image.DecompressionBombError):
         return False
-    return detected == EXPECTED_IMAGE_FORMAT[ext]
+    return detected == EXPECTED_IMAGE_FORMAT.get(ext)
 
 
 def _receipt_worker_enabled() -> bool:
