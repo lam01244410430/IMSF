@@ -817,6 +817,19 @@ def test_fridge_extend(db_engine):
                        json={"days": 0},
                        headers=SERVICE_HEADERS).status_code == 400
 
+    # An unrepresentable extension cannot overflow Python's date arithmetic
+    # into a 500, and leaves the current expiry unchanged.
+    r = client.post(f"/api/v2/fridge/{item_five}/extend",
+                    json={"days": 10**100}, headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+    assert "days is too large" in r.json()["detail"]
+    r = client.get("/api/v2/fridge", params={"household_id": hid},
+                   headers=SERVICE_HEADERS)
+    assert r.status_code == 200, r.text
+    items = {item["id"]: item for item in r.json()}
+    assert items[str(item_five)]["auto_expiry_date"] == (
+        today + timedelta(days=5)).isoformat()
+
 
 # --- Notifications list + respond validation (§5.1, §5.4, §6.2) ------------
 
