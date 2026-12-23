@@ -48,7 +48,8 @@
  *   'used_up' | 'extended', days?}` — only open lazy_tracking
  *   notifications (sent/delivered/read), else 409.
  * - GET /households → `[{id, name, default_currency, timezone, locale,
- *   created_at, role}]`.
+ *   created_at, role}]`; POST /households `{name}` creates the first or
+ *   an additional household and makes the creator owner.
  */
 import { apiFetch, apiGetJson } from './auth'
 import type { Currency } from './format'
@@ -371,6 +372,19 @@ export function notificationText(n: AppNotification): string {
 
 export function listHouseholds(): Promise<Household[]> {
   return apiGetJson<Household[]>('/api/v2/households')
+}
+
+export async function createHousehold(name: string): Promise<Household> {
+  const res = await apiFetch('/api/v2/households', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { detail?: string } | null
+    throw new Error(typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`)
+  }
+  return (await res.json()) as Household
 }
 
 // ---------------------------------------------------------------------------

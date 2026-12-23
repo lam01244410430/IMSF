@@ -135,6 +135,12 @@ Around that core, IMSF provides:
   4+4+4), mobile 1 column, quick actions a 2×2 grid. Hero image:
   `web/public/dashboard-hero.png` — the 1280 light screenshot from
   the Phase B verification session (milk row visible, chip 还剩 2 天).
+- **First-household onboarding:** a web account with no household sees a
+  create-household form inside the app shell instead of permanent empty
+  pages. Creation uses the real POST /households API, stores the created
+  household selection, trims the name server-side, and rejects blank or
+  over-100-character names with 422. Accounts that already have a stored
+  household render optimistically while the shell verifies membership.
 - **Admin dashboard (Dashboard Phase C, 2026-11-22):** `/admin/*` is
   a separate area from the family app, with its own shell
   (`AdminShell` — the user `AppShell` sidebar is unchanged) and a

@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from './AppShell'
 import {
   STORAGE_KEYS,
@@ -322,5 +322,119 @@ describe('AppShell account menu (header feature, Lam 2026-11-22)', () => {
       screen.getByRole('menuitem', { name: '注册' }).getAttribute('href'),
     ).toBe('/register')
     expect(screen.queryByRole('menuitem', { name: '退出' })).toBeNull()
+  })
+})
+
+
+describe('AppShell first-household onboarding', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    resetAuthState()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  function jsonResponse(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+
+  const HOUSEHOLD = {
+    id: '11111111-2222-3333-4444-555555555555',
+    name: '我们家',
+    default_currency: 'CNY',
+    timezone: 'Asia/Shanghai',
+    locale: 'zh-CN',
+    created_at: null,
+    role: 'owner',
+  }
+
+  it('offers creation when the account has no household and unlocks the app after creation', async () => {
+    setTokens('access-1', 'refresh-1')
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/v2/households' && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse(HOUSEHOLD, 201))
+      }
+      if (url === '/api/v2/households') {
+        return Promise.resolve(jsonResponse([]))
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderShell(['/app/dashboard'])
+
+    expect(
+      await screen.findByRole('heading', { name: '创建家庭账本' }),
+    ).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('家庭账本名称'), {
+      target: { value: '  我们家  ' },
+    })
+    const submit = screen.getByRole('button', { name: '创建家庭账本' })
+    fireEvent.click(submit)
+    fireEvent.click(submit)
+
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: '创建家庭账本' })).toBeNull()
+    })
+    expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(HOUSEHOLD.id)
+    expect(window.localStorage.getItem(STORAGE_KEYS.householdName)).toBe('我们家')
+    expect(document.querySelector('.app-sidebar-footer')?.textContent).toBe('家庭 我们家')
+    const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
+    expect(posts).toHaveLength(1)
+    const post = posts[0]
+    expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ name: '我们家' })
+  })
+
+  it('blank input stays local and does not POST', async () => {
+    setTokens('access-1', 'refresh-1')
+    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init as RequestInit | undefined)?.method === 'POST') {
+        return Promise.resolve(jsonResponse(HOUSEHOLD, 201))
+      }
+      return Promise.resolve(jsonResponse([]))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderShell(['/app/dashboard'])
+    expect(await screen.findByRole('heading', { name: '创建家庭账本' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('家庭账本名称'), { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建家庭账本' }))
+
+    expect(await screen.findByText('请输入家庭账本名称')).toBeTruthy()
+    expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false)
+  })
+
+  it('shows a retryable load error when households cannot be listed', async () => {
+    setTokens('access-1', 'refresh-1')
+    let failures = 1
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      if (String(input) !== '/api/v2/households') {
+        return Promise.reject(new Error('unexpected fetch'))
+      }
+      if (failures > 0) {
+        failures -= 1
+        return Promise.reject(new Error('network down'))
+      }
+      return Promise.resolve(jsonResponse([HOUSEHOLD]))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderShell(['/app/dashboard'])
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', '加载家庭信息失败')
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+    expect(screen.queryByRole('heading', { name: '创建家庭账本' })).toBeNull()
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url) === '/api/v2/households').length,
+    ).toBeGreaterThanOrEqual(2)
   })
 })

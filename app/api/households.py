@@ -1,9 +1,7 @@
 """Household endpoints (design §5.1). Creator becomes owner."""
 
-import uuid
-
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 
 from app.auth import Identity, require_auth
@@ -14,10 +12,15 @@ router = APIRouter(prefix="/api/v2/households", tags=["households"])
 
 
 class HouseholdIn(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     default_currency: str = "CNY"
     timezone: str = "Asia/Shanghai"
     locale: str = "zh-CN"
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def strip_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 @router.post("", status_code=201)
