@@ -91,6 +91,16 @@ function HouseholdGate({ onHouseholdReady }: { onHouseholdReady: (household: Hou
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    const onHouseholdChanged = () => {
+      if (getStoredHouseholdId() !== null) return
+      setState('loading')
+      setAttempt((value) => value + 1)
+    }
+    window.addEventListener(HOUSEHOLD_CHANGED_EVENT, onHouseholdChanged)
+    return () => window.removeEventListener(HOUSEHOLD_CHANGED_EVENT, onHouseholdChanged)
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
     listHouseholds()
       .then((households) => {
@@ -109,10 +119,11 @@ function HouseholdGate({ onHouseholdReady }: { onHouseholdReady: (household: Hou
         setState('ready')
       })
       .catch(() => {
-        // When the shell rendered optimistically, the page itself will surface
-        // the same API failure; replacing it with a gate-level error would not
-        // add information. Without optimistic evidence, fail closed to a retry.
-        if (!cancelled && !initiallyOptimistic) setState('error')
+        // When the shell still has stored-household evidence, the page itself
+        // will surface the same API failure; replacing it with a gate-level
+        // error would not add information. After that evidence is cleared
+        // (for example by leaving the household), fail closed to a retry.
+        if (!cancelled && getStoredHouseholdId() === null) setState('error')
       })
     return () => {
       cancelled = true
@@ -188,7 +199,7 @@ export function AppShell() {
 
   useEffect(() => {
     const onHouseholdChanged = (event: Event) => {
-      const detail = (event as CustomEvent<StoredHouseholdSelection>).detail
+      const detail = (event as CustomEvent<StoredHouseholdSelection | null>).detail
       setHouseholdMeta(() => ({
         name: detail?.name ?? getStoredHouseholdName(),
         defaultCurrency: detail?.default_currency || 'CNY',

@@ -179,6 +179,7 @@ def list_household_members(household_id: uuid.UUID,
         "name": row[1],
         "role": row[2],
         "joined_at": row[3].isoformat() if row[3] else None,
+        "is_self": row[0] == ident.user_id,
     } for row in rows]
 
 
@@ -186,17 +187,26 @@ def list_household_members(household_id: uuid.UUID,
 def remove_household_member(household_id: uuid.UUID,
                             user_id: uuid.UUID,
                             ident: Identity = Depends(require_auth)):
-    """Remove a non-owner member; membership checks are live, so access ends now."""
+    """Remove a non-owner member, or let that member leave the household."""
     engine = get_engine()
     with engine.begin() as conn:
-        _require_household_owner(conn, household_id, ident.user_id)
+        caller_role = _membership_role(conn, household_id, ident.user_id)
+        if caller_role is None:
+            raise HTTPException(
+                status_code=403,
+                detail="household_id does not belong to user")
         target_role = _membership_role(conn, household_id, user_id)
         if target_role is None:
             raise HTTPException(status_code=404, detail="Household member not found")
+        is_self_leave = user_id == ident.user_id
+        if not is_self_leave and caller_role != "owner":
+            raise HTTPException(
+                status_code=403,
+                detail="Only the household owner can remove other members")
         if target_role == "owner":
             raise HTTPException(
                 status_code=409,
-                detail="The household owner cannot be removed")
+                detail="The household owner cannot leave or be removed")
         conn.execute(
             text("DELETE FROM household_members"
                  " WHERE household_id = :h AND user_id = :u"),

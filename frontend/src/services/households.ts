@@ -43,6 +43,7 @@ export interface HouseholdMember {
   name: string
   role: string
   joined_at: string | null
+  is_self: boolean
 }
 
 export function createHouseholdInvite(householdId: string): Promise<HouseholdInvite> {

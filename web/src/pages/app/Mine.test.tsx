@@ -35,6 +35,7 @@ const OWNER_MEMBER = {
   name: '户主',
   role: 'owner',
   joined_at: null,
+  is_self: true,
 }
 
 const MEMBER_USER = {
@@ -42,6 +43,7 @@ const MEMBER_USER = {
   name: '小明',
   role: 'member',
   joined_at: null,
+  is_self: false,
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -452,6 +454,8 @@ describe('MinePage household invitations', () => {
     joinResponse?: () => Response
     initialHouseholds?: typeof HOUSEHOLD[]
     activeInvites?: unknown[]
+    members?: unknown[]
+    deleteMemberResponse?: () => Promise<Response>
   }) {
     const invite = {
       id: 'invite-1',
@@ -467,11 +471,13 @@ describe('MinePage household invitations', () => {
       if (url.startsWith(`/api/v2/households/${HOUSEHOLD.id}/invites/`)) {
         return Promise.resolve(new Response(null, { status: 204 }))
       }
-      if (url === `/api/v2/households/${HOUSEHOLD.id}/members`) {
-        return Promise.resolve(jsonResponse([OWNER_MEMBER, MEMBER_USER]))
+      if (url === `/api/v2/households/${HOUSEHOLD.id}/members`
+        || url === `/api/v2/households/${SECOND_HOUSEHOLD.id}/members`) {
+        return Promise.resolve(jsonResponse(options?.members ?? [OWNER_MEMBER, MEMBER_USER]))
       }
-      if (url.startsWith(`/api/v2/households/${HOUSEHOLD.id}/members/`)) {
-        return Promise.resolve(new Response(null, { status: 204 }))
+      if (url.startsWith(`/api/v2/households/${HOUSEHOLD.id}/members/`)
+        || url.startsWith(`/api/v2/households/${SECOND_HOUSEHOLD.id}/members/`)) {
+        return options?.deleteMemberResponse?.() ?? Promise.resolve(new Response(null, { status: 204 }))
       }
       if (url === '/api/v2/households/join') {
         return Promise.resolve(options?.joinResponse?.() ?? jsonResponse({ detail: 'invalid' }, 404))
@@ -569,6 +575,95 @@ describe('MinePage household invitations', () => {
         && (init as RequestInit | undefined)?.method === 'DELETE',
     )
     expect(call).toBeDefined()
+  })
+
+
+  it('member can leave the active household and selection moves to the next household', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(SECOND_HOUSEHOLD.id)
+    const confirmMock = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirmMock)
+    const { fetchMock } = stubHouseholdApi({
+      initialHouseholds: [SECOND_HOUSEHOLD, HOUSEHOLD],
+      members: [
+        { ...OWNER_MEMBER, is_self: false },
+        { ...MEMBER_USER, is_self: true },
+      ],
+    })
+    renderPage()
+
+    expect(await screen.findByText('户主')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: '退出' }))
+
+    expect(confirmMock).toHaveBeenCalledWith('确定退出该家庭账本吗？你将立即失去访问权限；你之前添加的数据会保留在该账本中。')
+    await waitFor(() => expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(HOUSEHOLD.id))
+    expect(window.localStorage.getItem(STORAGE_KEYS.householdName)).toBe('我家')
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) => url === `/api/v2/households/${SECOND_HOUSEHOLD.id}/members/member-user`
+        && (init as RequestInit | undefined)?.method === 'DELETE',
+    )
+    expect(call).toBeDefined()
+  })
+
+
+  it('refreshes sharing data when the replacement household was selected during the leave request', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(SECOND_HOUSEHOLD.id)
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    let resolveDelete: ((response: Response) => void) | undefined
+    const { fetchMock } = stubHouseholdApi({
+      initialHouseholds: [SECOND_HOUSEHOLD, HOUSEHOLD],
+      members: [
+        { ...OWNER_MEMBER, is_self: false },
+        { ...MEMBER_USER, is_self: true },
+      ],
+      deleteMemberResponse: () => new Promise<Response>((resolve) => {
+        resolveDelete = resolve
+      }),
+    })
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '退出' }))
+    await waitFor(() => expect(resolveDelete).toBeDefined())
+    fireEvent.change(screen.getByLabelText('切换家庭账本'), {
+      target: { value: HOUSEHOLD.id },
+    })
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.filter(([url, init]) =>
+        url === `/api/v2/households/${HOUSEHOLD.id}/members`
+          && (init as RequestInit | undefined)?.method !== 'DELETE',
+      )).toHaveLength(1)
+    })
+
+    resolveDelete?.(new Response(null, { status: 204 }))
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.filter(([url, init]) =>
+        url === `/api/v2/households/${HOUSEHOLD.id}/members`
+          && (init as RequestInit | undefined)?.method !== 'DELETE',
+      )).toHaveLength(2)
+    })
+    expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(HOUSEHOLD.id)
+  })
+
+  it('leaving the last household clears the stored selection', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(SECOND_HOUSEHOLD.id)
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    stubHouseholdApi({
+      initialHouseholds: [SECOND_HOUSEHOLD],
+      members: [
+        { ...OWNER_MEMBER, is_self: false },
+        { ...MEMBER_USER, is_self: true },
+      ],
+    })
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '退出' }))
+
+    await waitFor(() => expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBeNull())
+    expect(window.localStorage.getItem(STORAGE_KEYS.householdName)).toBeNull()
+    expect(await screen.findByText('暂无家庭')).toBeDefined()
   })
 
   it('owner sees active invite metadata without plaintext and can revoke it', async () => {
