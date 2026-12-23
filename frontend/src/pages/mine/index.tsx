@@ -1,12 +1,13 @@
 /**
  * 我的 — household switcher + hiển thị household (§8.3): tên nhà, vai trò,
  * tiền tệ / múi giờ / ngôn ngữ mặc định, đăng xuất. Tài khoản chưa có
- * household có thể tạo household đầu tiên tại đây. Không có số thành viên
- * (API GET /households không trả member count).
+ * household có thể tạo household đầu tiên hoặc join bằng invitation code tại
+ * đây. Owner quản lý member/invite qua HouseholdSharingCard.
  */
 import { Text, View } from '@tarojs/components'
 import { useQuery } from '@tanstack/react-query'
 import CreateHouseholdCard from '../../components/CreateHouseholdCard/CreateHouseholdCard'
+import HouseholdSharingCard from '../../components/HouseholdSharingCard/HouseholdSharingCard'
 import PageHeader from '../../components/PageHeader/PageHeader'
 import OfflineBanner from '../../components/OfflineBanner/OfflineBanner'
 import TabBarHost from '../../components/TabBarHost'
@@ -31,7 +32,7 @@ export default function Mine() {
     enabled: session.isLoggedIn,
   })
   const households = householdsQuery.data ?? []
-  const current = households.find((h) => h.id === session.currentHouseholdId)
+  const current = households.find((h) => h.id === session.currentHouseholdId) ?? households[0]
   // The session already knows a household created during this onboarding even
   // when the shared query cache still holds the pre-creation empty response.
   const showCreateHousehold = householdsQuery.isSuccess && households.length === 0 && session.households.length === 0
@@ -69,6 +70,7 @@ export default function Mine() {
           showCreateHousehold ? (
             <>
               <CreateHouseholdCard />
+              <HouseholdSharingCard household={null} />
               <Button variant='outline' onClick={handleLogout}>
                 退出登录
               </Button>
@@ -82,6 +84,7 @@ export default function Mine() {
               <ListRow title='时区' subtitle={current?.timezone ?? 'Asia/Shanghai'} />
               <ListRow title='语言' subtitle={current?.locale ?? 'zh-CN'} />
             </View>
+            <HouseholdSharingCard key={current?.id ?? 'none'} household={current ?? null} />
             {/* FE-03: sổ chi tiêu thủ công — entry 记账 trong section 家庭账本 (§6 hàng 4). */}
             <View style={{ backgroundColor: tokens.color.surface, borderRadius: tokens.shape.base }}>
               <ListRow title='记账' subtitle='手动记录每一笔支出' onClick={() => void goTransactions()} />

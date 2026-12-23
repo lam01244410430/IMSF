@@ -2352,6 +2352,12 @@ select:focus-visible {
   margin: 0 0 20px;
 }
 
+.household-onboarding-join {
+  border-top: 1px solid var(--im-border);
+  margin-top: 20px;
+  padding-top: 20px;
+}
+
 @media (max-width: 767px) {
   .household-gate {
     padding-top: 16px;

@@ -11,6 +11,7 @@
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LoadingSkeleton } from '../../components/LoadingSkeleton'
+import { HouseholdJoinForm } from '../../components/HouseholdJoinForm'
 import { Link, useNavigate } from 'react-router'
 import {
   ApiError,
@@ -26,7 +27,6 @@ import type { Dict } from '../../lib/i18n'
 import { getAdminMe } from '../../lib/admin'
 import {
   createHouseholdInvite,
-  joinHousehold,
   listHouseholdInvites,
   listHouseholdMembers,
   listHouseholds,
@@ -84,13 +84,6 @@ export function MinePage() {
   const [inviteError, setInviteError] = useState<keyof Dict | null>(null)
   const [creatingInvite, setCreatingInvite] = useState(false)
   const creatingInviteRef = useRef(false)
-  const [joinCode, setJoinCode] = useState('')
-  const [joinNotice, setJoinNotice] = useState<{
-    kind: 'success' | 'error'
-    key: keyof Dict
-  } | null>(null)
-  const [joiningHousehold, setJoiningHousehold] = useState(false)
-  const joiningHouseholdRef = useRef(false)
   const [members, setMembers] = useState<HouseholdMember[]>([])
   const [activeInvites, setActiveInvites] = useState<HouseholdInviteMetadata[]>([])
   const [sharingError, setSharingError] = useState<keyof Dict | null>(null)
@@ -170,44 +163,20 @@ export function MinePage() {
     }
   }
 
-  async function handleHouseholdJoin(event: FormEvent) {
-    event.preventDefault()
-    if (joiningHousehold || joiningHouseholdRef.current) return
-    const code = joinCode.trim()
-    setJoinNotice(null)
-    if (!code) return
-
-    joiningHouseholdRef.current = true
-    setJoiningHousehold(true)
-    try {
-      const joined = await joinHousehold(code)
-      setHouseholds((current) => {
-        if (current.some((household) => household.id === joined.id)) return current
-        return [...current, joined]
-      })
-      selectStoredHousehold(joined)
-      setSelectedHouseholdId(joined.id)
-      setInvite(null)
-      setInviteError(null)
-      setInviteActionError(null)
-      setMemberActionError(null)
-      setSharingError(null)
-      setSharingLoaded(false)
-      setMembers([])
-      setActiveInvites([])
-      setJoinCode('')
-      setJoinNotice({ kind: 'success', key: 'mine.joinSuccess' })
-    } catch (err: unknown) {
-      setJoinNotice({
-        kind: 'error',
-        key: err instanceof ApiError && err.status === 409
-          ? 'mine.joinAlreadyMember'
-          : 'mine.joinFailed',
-      })
-    } finally {
-      joiningHouseholdRef.current = false
-      setJoiningHousehold(false)
-    }
+  function handleHouseholdJoined(joined: Household) {
+    setHouseholds((current) => {
+      if (current.some((household) => household.id === joined.id)) return current
+      return [...current, joined]
+    })
+    setSelectedHouseholdId(joined.id)
+    setInvite(null)
+    setInviteError(null)
+    setInviteActionError(null)
+    setMemberActionError(null)
+    setSharingError(null)
+    setSharingLoaded(false)
+    setMembers([])
+    setActiveInvites([])
   }
 
   async function handleProfileSave(event: FormEvent) {
@@ -579,37 +548,9 @@ export function MinePage() {
                 ) : null}
               </div>
             ) : null}
-            <form className="auth-form mine-join-form" onSubmit={handleHouseholdJoin} noValidate>
-              <div className="auth-field">
-                <label htmlFor="mine-join-code">{t['mine.joinHousehold']}</label>
-                <input
-                  id="mine-join-code"
-                  type="text"
-                  inputMode="text"
-                  autoComplete="off"
-                  maxLength={128}
-                  placeholder={t['mine.joinCodePlaceholder']}
-                  value={joinCode}
-                  disabled={joiningHousehold}
-                  onChange={(event) => {
-                    setJoinCode(event.target.value)
-                  }}
-                />
-              </div>
-              {joinNotice ? (
-                <div
-                  className={`notice ${joinNotice.kind === 'success' ? 'notice-success' : 'notice-error'}`}
-                  role={joinNotice.kind === 'success' ? 'status' : 'alert'}
-                >
-                  {t[joinNotice.key]}
-                </div>
-              ) : null}
-              <button type="submit" className="btn btn-primary" disabled={joiningHousehold || !joinCode.trim()}>
-                {joiningHousehold ? t['mine.joining'] : t['mine.joinSubmit']}
-              </button>
-            </form>
           </div>
         ) : null}
+        {!loading ? <HouseholdJoinForm onJoined={handleHouseholdJoined} /> : null}
         <dl className="mine-list">
           {households.map((h) => (
             <div key={h.id}>

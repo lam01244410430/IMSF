@@ -7,11 +7,15 @@ import Mine from './index'
 import { taroMock, __resetTaroStorage } from '../../test/taroMock'
 import { STORAGE_KEYS } from '../../services/auth'
 import { useSessionStore } from '../../store/session'
+import { DialogHost } from '../../ui/primitives/Dialog'
 
 function renderMine() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>
+      {children}
+      <DialogHost />
+    </QueryClientProvider>
   )
   return render(<Mine />, { wrapper })
 }
@@ -26,19 +30,34 @@ beforeEach(() => {
     currentHouseholdId: 'h-1',
     households: [{ id: 'h-1', name: '家' }],
   })
-  taroMock.request.mockResolvedValue({
-    statusCode: 200,
-    data: [
-      {
-        id: 'h-1',
-        name: '家',
-        default_currency: 'CNY',
-        timezone: 'Asia/Shanghai',
-        locale: 'zh-CN',
-        created_at: null,
-        role: 'owner',
-      },
-    ],
+  taroMock.request.mockImplementation((opts) => {
+    const url = String(opts.url)
+    if (url.includes('/members')) {
+      return Promise.resolve({
+        statusCode: 200,
+        data: [
+          { user_id: 'u-1', name: '我', role: 'owner', joined_at: null },
+          { user_id: 'u-2', name: '妈妈', role: 'member', joined_at: null },
+        ],
+      }) as never
+    }
+    if (url.includes('/invites')) {
+      return Promise.resolve({ statusCode: 200, data: [] }) as never
+    }
+    return Promise.resolve({
+      statusCode: 200,
+      data: [
+        {
+          id: 'h-1',
+          name: '家',
+          default_currency: 'CNY',
+          timezone: 'Asia/Shanghai',
+          locale: 'zh-CN',
+          created_at: null,
+          role: 'owner',
+        },
+      ],
+    }) as never
   })
 })
 
@@ -188,10 +207,176 @@ describe('Mine page', () => {
     await waitFor(() => {
       expect(useSessionStore.getState().currentHouseholdId).toBe('hh-new')
     })
-    expect(taroMock.request).toHaveBeenLastCalledWith(expect.objectContaining({
+    expect(taroMock.request).toHaveBeenCalledWith(expect.objectContaining({
       url: expect.stringContaining('/households'),
       method: 'POST',
       data: { name: '我们家' },
     }))
+  })
+
+  it('owner tạo invite và copy plaintext một lần mà không cần lưu plaintext trong metadata', async () => {
+    vi.mocked(taroMock.request).mockImplementation((opts) => {
+      const url = String(opts.url)
+      if (opts.method === 'POST' && url.includes('/invites')) {
+        return Promise.resolve({
+          statusCode: 201,
+          data: {
+            id: 'i-new',
+            household_id: 'h-1',
+            code: 'abcdef1234567890abcdef12',
+            created_at: null,
+            expires_at: '2026-12-30T00:00:00+00:00',
+          },
+        }) as never
+      }
+      if (url.includes('/members')) {
+        return Promise.resolve({
+          statusCode: 200,
+          data: [{ user_id: 'u-1', name: '我', role: 'owner', joined_at: null }],
+        }) as never
+      }
+      if (url.includes('/invites')) {
+        return Promise.resolve({ statusCode: 200, data: [] }) as never
+      }
+      return Promise.resolve({
+        statusCode: 200,
+        data: [{
+          id: 'h-1', name: '家', default_currency: 'CNY', timezone: 'Asia/Shanghai',
+          locale: 'zh-CN', created_at: null, role: 'owner',
+        }],
+      }) as never
+    })
+
+    renderMine()
+    fireEvent.click(await screen.findByRole('button', { name: '生成邀请码' }))
+    expect(await screen.findByText('abcdef1234567890abcdef12')).toBeTruthy()
+    expect(taroMock.request).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'POST',
+      url: expect.stringContaining('/api/v2/households/h-1/invites'),
+      data: undefined,
+    }))
+
+    fireEvent.click(screen.getByRole('button', { name: '复制邀请码' }))
+    await waitFor(() => {
+      expect(taroMock.setClipboardData).toHaveBeenCalledWith({ data: 'abcdef1234567890abcdef12' })
+    })
+  })
+
+  it('account chưa có household join bằng invite code và household mới được chọn', async () => {
+    useSessionStore.setState({ currentHouseholdId: null, households: [] })
+    vi.mocked(taroMock.request).mockImplementation((opts) => {
+      const url = String(opts.url)
+      if (opts.method === 'POST' && url.includes('/households/join')) {
+        return Promise.resolve({
+          statusCode: 200,
+          data: {
+            id: 'h-joined', name: '娘家', default_currency: 'CNY', timezone: 'Asia/Shanghai',
+            locale: 'zh-CN', created_at: null, role: 'member',
+          },
+        }) as never
+      }
+      if (url.includes('/members') || url.includes('/invites')) {
+        return Promise.resolve({ statusCode: 200, data: [] }) as never
+      }
+      return Promise.resolve({ statusCode: 200, data: [] }) as never
+    })
+
+    renderMine()
+    fireEvent.change(await screen.findByLabelText('邀请码'), { target: { value: 'abcdef1234567890abcdef12' } })
+    fireEvent.click(screen.getByRole('button', { name: '加入家庭账本' }))
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().currentHouseholdId).toBe('h-joined')
+    })
+    expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('h-joined')
+    expect(taroMock.request).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'POST',
+      url: expect.stringContaining('/api/v2/households/join'),
+      data: { code: 'abcdef1234567890abcdef12' },
+    }))
+  })
+
+  it('invite code không hợp lệ hiện lỗi không lộ detail server', async () => {
+    useSessionStore.setState({ currentHouseholdId: null, households: [] })
+    vi.mocked(taroMock.request).mockImplementation((opts) => {
+      const url = String(opts.url)
+      if (opts.method === 'POST' && url.includes('/households/join')) {
+        return Promise.resolve({
+          statusCode: 404,
+          data: { detail: 'Invitation code is invalid or expired' },
+        }) as never
+      }
+      return Promise.resolve({ statusCode: 200, data: [] }) as never
+    })
+
+    renderMine()
+    fireEvent.change(await screen.findByLabelText('邀请码'), { target: { value: 'bad-code' } })
+    fireEvent.click(screen.getByRole('button', { name: '加入家庭账本' }))
+    expect(await screen.findByText('邀请码无效或已过期')).toBeTruthy()
+    expect(screen.queryByText('Invitation code is invalid or expired')).toBeNull()
+    expect(useSessionStore.getState().currentHouseholdId).toBeNull()
+  })
+
+  it('owner thu hồi invite chưa dùng bằng DELETE scoped', async () => {
+    let inviteActive = true
+    vi.mocked(taroMock.request).mockImplementation((opts) => {
+      const url = String(opts.url)
+      if (opts.method === 'DELETE' && url.includes('/invites/i-active')) {
+        inviteActive = false
+        return Promise.resolve({ statusCode: 204, data: null }) as never
+      }
+      if (url.includes('/members')) {
+        return Promise.resolve({
+          statusCode: 200,
+          data: [{ user_id: 'u-1', name: '我', role: 'owner', joined_at: null }],
+        }) as never
+      }
+      if (url.includes('/invites')) {
+        return Promise.resolve({
+          statusCode: 200,
+          data: inviteActive ? [{
+            id: 'i-active', household_id: 'h-1', created_at: null,
+            expires_at: '2026-12-30T00:00:00+00:00',
+          }] : [],
+        }) as never
+      }
+      return Promise.resolve({
+        statusCode: 200,
+        data: [{
+          id: 'h-1', name: '家', default_currency: 'CNY', timezone: 'Asia/Shanghai',
+          locale: 'zh-CN', created_at: null, role: 'owner',
+        }],
+      }) as never
+    })
+
+    renderMine()
+    fireEvent.click(await screen.findByRole('button', { name: '撤销' }))
+    await waitFor(() => {
+      expect(taroMock.request).toHaveBeenCalledWith(expect.objectContaining({
+        method: 'DELETE',
+        url: expect.stringContaining('/api/v2/households/h-1/invites/i-active'),
+      }))
+    })
+    await waitFor(() => {
+      expect(screen.getByText('暂无有效邀请')).toBeTruthy()
+    })
+  })
+
+  it('owner xoá member sau xác nhận và không xoá chính owner/self', async () => {
+    renderMine()
+    expect(await screen.findByText('妈妈')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: '移除' })).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '移除' }))
+    expect(await screen.findByText('确定移除该成员吗？其访问权限会立即停止；尚未使用的邀请需单独撤销。')).toBeTruthy()
+    const confirmButtons = screen.getAllByRole('button', { name: '移除' })
+    fireEvent.click(confirmButtons[confirmButtons.length - 1])
+
+    await waitFor(() => {
+      expect(taroMock.request).toHaveBeenCalledWith(expect.objectContaining({
+        method: 'DELETE',
+        url: expect.stringContaining('/api/v2/households/h-1/members/u-2'),
+      }))
+    })
   })
 })

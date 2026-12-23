@@ -53,6 +53,7 @@ export const switchTab = vi.fn()
 export const navigateBack = vi.fn()
 export const reLaunch = vi.fn()
 export const showToast = vi.fn()
+export const setClipboardData = vi.fn(() => Promise.resolve())
 export const hideTabBar = vi.fn()
 export const previewImage = vi.fn()
 export const getSystemInfoSync = vi.fn(() => ({
@@ -89,6 +90,7 @@ export const taroMock = {
   navigateBack,
   reLaunch,
   showToast,
+  setClipboardData,
   hideTabBar,
   previewImage,
   getSystemInfoSync,
