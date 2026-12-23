@@ -89,6 +89,14 @@ documentation; console-only values are explicitly marked as external.
   --python-version 3.12 -o requirements.txt` and the same command with
   `requirements-vercel.in`/`requirements-vercel.txt` after editing either
   `.in` file.
+- **Dependency audits:** CI audits backend and website production
+  dependencies. The Mini Program audit still reports Taro's pinned `swiper`
+  chain as critical. Triage on 2026-12-23 found no `<Swiper>`/`SwiperItem`
+  use in IMSF source outside test stubs and no Swiper implementation bundle
+  in the current weapp build, so this advisory is not reachable in the
+  shipped Mini Program. Do not force an override to Swiper 12 without
+  proving Taro compatibility (even current Taro 4.4 beta pins Swiper
+  11.1.15); reassess if Taro updates upstream or IMSF starts using Swiper.
 
 ## Daily jobs — legacy Oregon cron, not migrated here
 

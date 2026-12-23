@@ -33,7 +33,7 @@ track what they spend, and want nothing wasted.
   `imsf.theme`), react-router-dom
   6.x. MUI is the fallback only and is NOT installed in `web/`.
 - Mini Program (`frontend/`): Taro 4.3.3 + React 18 + MUI 9.5.0 (H5) +
-  NutUI 3.0.20 (Mini Program). Never mix DaisyUI + MUI in one app.
+  NutUI 4.0.0 (Mini Program). Never mix DaisyUI + MUI in one app.
 - Design method: Impeccable (pbakaus/impeccable v4.10.0) — a design skill
   for coding agents, NOT a component library; nothing to import.
 
