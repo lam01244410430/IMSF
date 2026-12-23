@@ -31,6 +31,7 @@ here. No ``servings`` field anywhere: community_recipes has no such
 column, so none is fabricated.
 """
 
+import json
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
