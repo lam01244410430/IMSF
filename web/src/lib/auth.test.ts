@@ -14,6 +14,7 @@ import {
   refreshAccessToken,
   resetAuthState,
   setStoredHouseholdId,
+  setStoredHouseholdName,
   setTokens,
   updateProfileName,
 } from './auth'
@@ -226,7 +227,9 @@ describe('auth client', () => {
     expect(init.body).toBe(JSON.stringify({ name: '  New Name  ' }))
   })
 
-  it('registerWithEmail without a household name sends null and stores no household (Phase 5)', async () => {
+  it('registerWithEmail without a household clears a stale stored household (Phase 5)', async () => {
+    setStoredHouseholdId('old-account-household')
+    setStoredHouseholdName('Old Account Home')
     fetchMock().mockResolvedValueOnce(
       jsonResponse(200, {
         access_token: 'a1',
