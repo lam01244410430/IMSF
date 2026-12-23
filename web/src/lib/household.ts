@@ -29,6 +29,8 @@ export function useCurrentHousehold(): CurrentHousehold {
 
   useEffect(() => {
     const onHouseholdChanged = () => {
+      // Do not leave the old ledger's data actionable while its replacement loads.
+      setHousehold(null)
       setLoading(true)
       setError(null)
       setReloadIndex((index) => index + 1)

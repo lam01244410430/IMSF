@@ -43,9 +43,15 @@ describe('useCurrentHousehold household switching', () => {
 
   it('reloads and resolves the newly selected household after the change event', async () => {
     setStoredHouseholdId(FIRST.id)
+    let householdRequests = 0
+    let resolveReload: ((response: Response) => void) | null = null
     const fetchMock = vi.fn((url: string) => {
       if (url.startsWith('/api/v2/households')) {
-        return Promise.resolve(jsonResponse([FIRST, SECOND]))
+        householdRequests += 1
+        if (householdRequests === 1) return Promise.resolve(jsonResponse([FIRST, SECOND]))
+        return new Promise<Response>((resolve) => {
+          resolveReload = resolve
+        })
       }
       return Promise.resolve(jsonResponse(null))
     })
@@ -58,6 +64,10 @@ describe('useCurrentHousehold household switching', () => {
       selectStoredHousehold(SECOND)
     })
 
+    expect(result.current.household).toBeNull()
+    expect(result.current.loading).toBe(true)
+    await waitFor(() => expect(resolveReload).not.toBeNull())
+    resolveReload?.(jsonResponse([FIRST, SECOND]))
     await waitFor(() => expect(result.current.household?.id).toBe(SECOND.id))
     expect(result.current.defaultCurrency).toBe('VND')
     expect(result.current.timezone).toBe('Asia/Ho_Chi_Minh')
