@@ -1,4 +1,11 @@
 #!/usr/bin/env sh
 
-# 运行 commitlint 检查 commit message
-npx --no -- commitlint --edit ${1}
+# 运行 commitlint 检查 commit message。Git 从仓库根目录执行 hook，
+# 而 commitlint 的配置和二进制都在 frontend/ 里。
+root=$(git rev-parse --show-toplevel) || exit 1
+case "$1" in
+  /*) msg=$1 ;;
+  *) msg=$root/$1 ;;
+esac
+cd "$root/frontend" || exit 1
+npx --no -- commitlint --edit "$msg"
