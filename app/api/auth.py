@@ -27,6 +27,7 @@ Email-login notes (reform §7):
   fail CLOSED with a controlled 503.
 """
 
+import logging
 import os
 
 import httpx
@@ -44,6 +45,8 @@ from app.auth import (
 )
 from app.db import get_engine
 from app.passwords import hash_password, needs_rehash, verify_password
+
+log = logging.getLogger("imsf-api-auth")
 
 router = APIRouter(prefix="/api/v2/auth", tags=["auth"])
 
@@ -258,8 +261,14 @@ def wechat_login(body: WechatLoginIn):
     resp.raise_for_status()
     data = resp.json()
     if "openid" not in data:
+        # ``data`` can be an upstream error payload or an unexpected success-shaped
+        # payload containing a session key. Never echo it back to the caller.
+        log.warning(
+            "wechat code2session failed: errcode=%r errmsg=%r",
+            data.get("errcode"), data.get("errmsg"),
+        )
         raise HTTPException(status_code=401,
-                            detail=f"WeChat code2session failed: {data}")
+                            detail="WeChat code2session failed")
     openid = data["openid"]
     unionid = data.get("unionid")
     engine = get_engine()
