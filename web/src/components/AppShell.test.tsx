@@ -366,6 +366,14 @@ describe('AppShell first-household onboarding', () => {
     role: 'owner',
   }
 
+  function tokenForSub(sub: string): string {
+    const payload = btoa(JSON.stringify({ sub, exp: 9999999999 }))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    return `header.${payload}.sig`
+  }
+
   it('offers creation when the account has no household and unlocks the app after creation', async () => {
     setTokens('access-1', 'refresh-1')
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -402,6 +410,42 @@ describe('AppShell first-household onboarding', () => {
     expect(posts).toHaveLength(1)
     const post = posts[0]
     expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ name: '我们家' })
+  })
+
+  it('discards a created household selection when the account changes before the response', async () => {
+    setTokens(tokenForSub('user-a'), 'refresh-a')
+    let resolveCreate!: (response: Response) => void
+    const createResponse = new Promise<Response>((resolve) => {
+      resolveCreate = resolve
+    })
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/v2/households' && init?.method === 'POST') return createResponse
+      if (url === '/api/v2/households') return Promise.resolve(jsonResponse([]))
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderShell(['/app/dashboard'])
+    expect(await screen.findByRole('heading', { name: '创建或加入家庭账本' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('家庭账本名称'), { target: { value: '我们家' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建家庭账本' }))
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(true)
+    })
+
+    act(() => {
+      setTokens(tokenForSub('user-b'), 'refresh-b')
+    })
+    await act(async () => {
+      resolveCreate(jsonResponse(HOUSEHOLD, 201))
+      await createResponse
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBeNull()
+    expect(window.localStorage.getItem(STORAGE_KEYS.householdName)).toBeNull()
   })
 
   it('offers joining in the zero-household gate and unlocks the app after a valid invite', async () => {
@@ -445,6 +489,50 @@ describe('AppShell first-household onboarding', () => {
     expect(JSON.parse(String((posts[0][1] as RequestInit).body))).toEqual({
       code: 'abcdef1234567890abcdef12',
     })
+  })
+
+  it('discards a joined household selection when the account changes before the response', async () => {
+    const joined = {
+      ...HOUSEHOLD,
+      id: '22222222-2222-3333-4444-555555555555',
+      name: '娘家',
+      role: 'member',
+    }
+    setTokens(tokenForSub('user-a'), 'refresh-a')
+    let resolveJoin!: (response: Response) => void
+    const joinResponse = new Promise<Response>((resolve) => {
+      resolveJoin = resolve
+    })
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/v2/households/join' && init?.method === 'POST') return joinResponse
+      if (url === '/api/v2/households') return Promise.resolve(jsonResponse([]))
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderShell(['/app/dashboard'])
+    expect(await screen.findByRole('heading', { name: '创建或加入家庭账本' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('加入家庭账本'), {
+      target: { value: 'abcdef1234567890abcdef12' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加入' }))
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/v2/households/join')).toBe(true)
+    })
+
+    act(() => {
+      setTokens(tokenForSub('user-b'), 'refresh-b')
+    })
+    await act(async () => {
+      resolveJoin(jsonResponse(joined))
+      await joinResponse
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBeNull()
+    expect(window.localStorage.getItem(STORAGE_KEYS.householdName)).toBeNull()
   })
 
   it('blank input stays local and does not POST', async () => {
