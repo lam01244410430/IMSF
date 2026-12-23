@@ -49,9 +49,11 @@
  *   notifications (sent/delivered/read), else 409.
  * - GET /households → `[{id, name, default_currency, timezone, locale,
  *   created_at, role}]`; POST /households `{name}` creates the first or
- *   an additional household and makes the creator owner.
+ *   an additional household and makes the creator owner. Owners create
+ *   single-use invitation codes with POST /households/{id}/invites;
+ *   POST /households/join consumes one and returns the joined household.
  */
-import { apiFetch, apiGetJson } from './auth'
+import { ApiError, apiFetch, apiGetJson } from './auth'
 import type { Currency } from './format'
 
 export type TransactionType = 'expense' | 'income'
@@ -85,6 +87,29 @@ export interface Household {
   locale: string
   created_at: string | null
   role: string
+}
+
+export interface HouseholdInvite {
+  id: string
+  household_id: string
+  /** Plaintext single-use secret. The backend stores only its SHA-256 hash. */
+  code: string
+  created_at: string | null
+  expires_at: string
+}
+
+export interface HouseholdInviteMetadata {
+  id: string
+  household_id: string
+  created_at: string | null
+  expires_at: string | null
+}
+
+export interface HouseholdMember {
+  user_id: string
+  name: string
+  role: string
+  joined_at: string | null
 }
 
 export interface Transaction {
@@ -374,17 +399,53 @@ export function listHouseholds(): Promise<Household[]> {
   return apiGetJson<Household[]>('/api/v2/households')
 }
 
-export async function createHousehold(name: string): Promise<Household> {
-  const res = await apiFetch('/api/v2/households', {
+async function postHouseholdJson<T>(path: string, body?: unknown): Promise<T> {
+  const res = await apiFetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name }),
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as { detail?: string } | null
-    throw new Error(typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`)
+    throw new ApiError(res.status, typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`)
   }
-  return (await res.json()) as Household
+  return (await res.json()) as T
+}
+
+export function createHousehold(name: string): Promise<Household> {
+  return postHouseholdJson<Household>('/api/v2/households', { name })
+}
+
+export function createHouseholdInvite(householdId: string): Promise<HouseholdInvite> {
+  return postHouseholdJson<HouseholdInvite>(`/api/v2/households/${householdId}/invites`)
+}
+
+export function joinHousehold(code: string): Promise<Household> {
+  return postHouseholdJson<Household>('/api/v2/households/join', { code })
+}
+
+export function listHouseholdMembers(householdId: string): Promise<HouseholdMember[]> {
+  return apiGetJson<HouseholdMember[]>(`/api/v2/households/${householdId}/members`)
+}
+
+export function listHouseholdInvites(householdId: string): Promise<HouseholdInviteMetadata[]> {
+  return apiGetJson<HouseholdInviteMetadata[]>(`/api/v2/households/${householdId}/invites`)
+}
+
+async function deleteHouseholdResource(path: string): Promise<void> {
+  const res = await apiFetch(path, { method: 'DELETE' })
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { detail?: string } | null
+    throw new ApiError(res.status, typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`)
+  }
+}
+
+export function revokeHouseholdInvite(householdId: string, inviteId: string): Promise<void> {
+  return deleteHouseholdResource(`/api/v2/households/${householdId}/invites/${inviteId}`)
+}
+
+export function removeHouseholdMember(householdId: string, userId: string): Promise<void> {
+  return deleteHouseholdResource(`/api/v2/households/${householdId}/members/${userId}`)
 }
 
 // ---------------------------------------------------------------------------

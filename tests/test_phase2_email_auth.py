@@ -56,7 +56,7 @@ from app.main import app  # noqa: E402
 client = TestClient(app)
 
 TRUNCATE_SQL = (
-    "TRUNCATE auth_rate_limits, transactions, shopping_lists, "
+    "TRUNCATE auth_rate_limits, household_invites, transactions, shopping_lists, "
     "shopping_list_items,"
     " notifications, equipment_maintenance_logs,"
     " knowledge_documents, inventory_items, receipt_lines,"
@@ -626,8 +626,8 @@ def test_wechat_login_still_present_503(monkeypatch):
 
 # NOTE (Phase 3 blog): this gate tracks alembic HEAD, not a fixed
 # revision -- it was "0008" until migration 0010 landed;
-# 0019 (receipt recovery marker) is the new head.
-def test_migration_0019_gate(test_db):
+# 0020 (household invitations) is the new head.
+def test_migration_0020_gate(test_db):
     from alembic import command
     from alembic.config import Config
 
@@ -644,7 +644,7 @@ def test_migration_0019_gate(test_db):
         engine.dispose()
         return rev
 
-    assert current() == "0019"
+    assert current() == "0020"
     command.downgrade(cfg, "base")
     assert current() is None
     engine = sa.create_engine(_test_url())
@@ -669,7 +669,7 @@ def test_migration_0019_gate(test_db):
     finally:
         r.delete("login_lock:migration-import@example.com",
                  "register_rl:migration-import-ip")
-    assert current() == "0019"
+    assert current() == "0020"
     engine = sa.create_engine(_test_url())
     with engine.connect() as conn:
         copied = conn.execute(
@@ -681,3 +681,206 @@ def test_migration_0019_gate(test_db):
         "login_lock:migration-import@example.com": 1,
         "register_rl:migration-import-ip": 4,
     }
+
+
+# --- household invitations -------------------------------------------------
+
+def auth_post(path, token, json=None):
+    return client.post(
+        path,
+        json=json or {},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def create_household_for(token, name="Invite Home"):
+    response = auth_post("/api/v2/households", token, {"name": name})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def create_invite(token, household_id):
+    return auth_post(f"/api/v2/households/{household_id}/invites", token)
+
+
+def join_with_code(token, code):
+    return auth_post("/api/v2/households/join", token, {"code": code})
+
+
+def test_household_invite_join_is_single_use_and_stores_only_hash(db_engine):
+    owner = register("invite-owner@example.com").json()
+    household = create_household_for(owner["access_token"])
+    invite_response = create_invite(owner["access_token"], household["id"])
+    assert invite_response.status_code == 201, invite_response.text
+    invite = invite_response.json()
+    assert len(invite["code"]) == 24
+    assert invite["household_id"] == household["id"]
+
+    with db_engine.connect() as conn:
+        stored = conn.execute(
+            text("SELECT code_hash, used_at FROM household_invites"
+                 " WHERE id = :id"),
+            {"id": invite["id"]},
+        ).first()
+    assert stored is not None
+    assert stored[0] != invite["code"]
+    assert len(stored[0]) == 64
+    assert stored[1] is None
+
+    member = register("invite-member@example.com").json()
+    joined = join_with_code(member["access_token"], invite["code"])
+    assert joined.status_code == 200, joined.text
+    assert joined.json()["id"] == household["id"]
+    assert joined.json()["role"] == "member"
+
+    households = auth_get("/api/v2/households", member["access_token"])
+    assert households.status_code == 200
+    assert [row["id"] for row in households.json()] == [household["id"]]
+
+    with db_engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT role, used_by_user_id IS NOT NULL, used_at IS NOT NULL"
+                 " FROM household_members m JOIN household_invites i"
+                 " ON i.used_by_user_id = m.user_id"
+                 " AND i.household_id = m.household_id"
+                 " WHERE m.household_id = :h AND m.user_id = :u"),
+            {"h": household["id"], "u": member["user"]["id"]},
+        ).first()
+    assert row == ("member", True, True)
+
+    assert auth_delete(
+        f"/api/v2/households/{household['id']}/invites/{invite['id']}",
+        owner["access_token"],
+    ).status_code == 404
+    with db_engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT used_by_user_id FROM household_invites WHERE id = :id"),
+            {"id": invite["id"]},
+        ).scalar_one() is not None
+
+    other = register("invite-other@example.com").json()
+    reused = join_with_code(other["access_token"], invite["code"])
+    assert reused.status_code == 404
+
+
+def test_household_invite_requires_owner(db_engine):
+    owner = register("invite-owner-only@example.com").json()
+    member = register("invite-member-only@example.com").json()
+    outsider = register("invite-outsider@example.com").json()
+    household = create_household_for(owner["access_token"], "Owner Only Home")
+
+    assert create_invite(outsider["access_token"], household["id"]).status_code == 403
+    invite = create_invite(owner["access_token"], household["id"]).json()
+    assert join_with_code(member["access_token"], invite["code"]).status_code == 200
+    assert create_invite(member["access_token"], household["id"]).status_code == 403
+
+
+def test_household_invite_expired_or_invalid_is_rejected(db_engine):
+    owner = register("invite-expiry-owner@example.com").json()
+    joiner = register("invite-expiry-member@example.com").json()
+    household = create_household_for(owner["access_token"], "Expiry Home")
+    invite = create_invite(owner["access_token"], household["id"]).json()
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE household_invites SET expires_at = now() - interval '1 second'"
+                 " WHERE id = :id"),
+            {"id": invite["id"]},
+        )
+    assert join_with_code(joiner["access_token"], invite["code"]).status_code == 404
+    assert join_with_code(joiner["access_token"], "0" * 24).status_code == 404
+
+
+def test_household_invite_concurrent_join_consumes_once(db_engine):
+    owner = register("invite-race-owner@example.com").json()
+    first = register("invite-race-first@example.com").json()
+    second = register("invite-race-second@example.com").json()
+    household = create_household_for(owner["access_token"], "Race Home")
+    invite = create_invite(owner["access_token"], household["id"]).json()
+
+    def submit(token):
+        local_client = TestClient(app)
+        return local_client.post(
+            "/api/v2/households/join",
+            json={"code": invite["code"]},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(
+            submit,
+            [first["access_token"], second["access_token"]],
+        ))
+    assert sorted(response.status_code for response in responses) == [200, 404]
+
+
+def test_household_active_invite_limit(db_engine):
+    owner = register("invite-limit-owner@example.com").json()
+    household = create_household_for(owner["access_token"], "Limit Home")
+    for _ in range(10):
+        response = create_invite(owner["access_token"], household["id"])
+        assert response.status_code == 201, response.text
+    assert create_invite(owner["access_token"], household["id"]).status_code == 409
+
+
+def auth_delete(path, token):
+    return client.delete(path, headers={"Authorization": f"Bearer {token}"})
+
+
+def test_household_member_list_and_owner_removal_end_access(db_engine):
+    owner = register("manage-owner@example.com").json()
+    member = register("manage-member@example.com").json()
+    outsider = register("manage-outsider@example.com").json()
+    household = create_household_for(owner["access_token"], "Managed Home")
+    invite = create_invite(owner["access_token"], household["id"]).json()
+    assert join_with_code(member["access_token"], invite["code"]).status_code == 200
+
+    members = auth_get(f"/api/v2/households/{household['id']}/members", member["access_token"])
+    assert members.status_code == 200, members.text
+    body = members.json()
+    assert [row["role"] for row in body] == ["owner", "member"]
+    assert body[1]["user_id"] == member["user"]["id"]
+    assert "email" not in body[0]
+    assert "email" not in body[1]
+    assert auth_get(
+        f"/api/v2/households/{household['id']}/members",
+        outsider["access_token"],
+    ).status_code == 403
+
+    assert auth_delete(
+        f"/api/v2/households/{household['id']}/members/{owner['user']['id']}",
+        owner["access_token"],
+    ).status_code == 409
+    assert auth_delete(
+        f"/api/v2/households/{household['id']}/members/{member['user']['id']}",
+        member["access_token"],
+    ).status_code == 403
+    assert auth_delete(
+        f"/api/v2/households/{household['id']}/members/{member['user']['id']}",
+        owner["access_token"],
+    ).status_code == 204
+    assert auth_get("/api/v2/households", member["access_token"]).json() == []
+
+
+def test_household_invite_metadata_and_revoke_block_join(db_engine):
+    owner = register("revoke-owner@example.com").json()
+    member = register("revoke-member@example.com").json()
+    household = create_household_for(owner["access_token"], "Revoke Home")
+    invite = create_invite(owner["access_token"], household["id"]).json()
+
+    listed = auth_get(f"/api/v2/households/{household['id']}/invites", owner["access_token"])
+    assert listed.status_code == 200, listed.text
+    assert len(listed.json()) == 1
+    metadata = listed.json()[0]
+    assert metadata["id"] == invite["id"]
+    assert "code" not in metadata
+    assert "code_hash" not in metadata
+
+    assert auth_delete(
+        f"/api/v2/households/{household['id']}/invites/{invite['id']}",
+        owner["access_token"],
+    ).status_code == 204
+    assert join_with_code(member["access_token"], invite["code"]).status_code == 404
+    assert auth_get(
+        f"/api/v2/households/{household['id']}/invites",
+        owner["access_token"],
+    ).json() == []

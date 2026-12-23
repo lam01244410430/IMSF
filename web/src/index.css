@@ -4552,3 +4552,79 @@ html[data-motion-features='unavailable'] [data-motion-fallback] {
   opacity: 1 !important;
   transform: none !important;
 }
+
+.mine-household-sharing {
+  display: grid;
+  gap: 16px;
+  max-width: 560px;
+  margin-bottom: 16px;
+}
+
+.mine-invite-panel {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.mine-invite-panel h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.mine-invite-code-panel {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--im-border);
+  background: var(--im-surface);
+}
+
+.mine-invite-label,
+.mine-invite-expiry {
+  color: var(--im-muted);
+  font-size: 13px;
+}
+
+.mine-invite-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+
+.mine-join-form {
+  max-width: 420px;
+}
+
+.mine-members-panel h3,
+.mine-active-invites h4 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.mine-member-list,
+.mine-active-invites ul {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mine-member-list li,
+.mine-active-invites li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mine-member-role {
+  color: var(--im-muted);
+  font-size: 13px;
+}
+
+.mine-inline-action {
+  padding: 4px 10px;
+  font-size: 13px;
+}
