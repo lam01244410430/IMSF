@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router'
-import { listHouseholds } from '../lib/api'
+import { listHouseholds, type Household } from '../lib/api'
 import {
   getStoredHouseholdId,
   getStoredHouseholdName,
   setStoredHouseholdId,
+  HOUSEHOLD_CHANGED_EVENT,
+  type StoredHouseholdSelection,
   setStoredHouseholdName,
 } from '../lib/auth'
 import { Icon, type IconName } from './Icon'
@@ -75,7 +77,7 @@ function SidebarNavGroup({
   )
 }
 
-function HouseholdGate({ onHouseholdReady }: { onHouseholdReady: (name: string) => void }) {
+function HouseholdGate({ onHouseholdReady }: { onHouseholdReady: (household: Household) => void }) {
   const { t } = useLanguage()
   // A stored household id is optimistic evidence that this account already
   // completed onboarding. Render immediately in that common case while the
@@ -103,7 +105,7 @@ function HouseholdGate({ onHouseholdReady }: { onHouseholdReady: (name: string) 
           setStoredHouseholdId(current.id)
           setStoredHouseholdName(current.name)
         }
-        onHouseholdReady(current.name)
+        onHouseholdReady(current)
         setState('ready')
       })
       .catch(() => {
@@ -148,7 +150,7 @@ function HouseholdGate({ onHouseholdReady }: { onHouseholdReady: (name: string) 
       <div className="household-gate">
         <HouseholdOnboarding
           onCreated={(household) => {
-            onHouseholdReady(household.name)
+            onHouseholdReady(household)
             setState('ready')
           }}
         />
@@ -171,7 +173,31 @@ function HouseholdGate({ onHouseholdReady }: { onHouseholdReady: (name: string) 
  */
 export function AppShell() {
   const navigate = useNavigate()
-  const [householdName, setHouseholdName] = useState(getStoredHouseholdName)
+  const [householdMeta, setHouseholdMeta] = useState(() => ({
+    name: getStoredHouseholdName(),
+    defaultCurrency: 'CNY',
+    timezone: 'Asia/Shanghai',
+  }))
+  const handleHouseholdReady = useCallback((household: Household) => {
+    setHouseholdMeta({
+      name: household.name,
+      defaultCurrency: household.default_currency || 'CNY',
+      timezone: household.timezone || 'Asia/Shanghai',
+    })
+  }, [])
+
+  useEffect(() => {
+    const onHouseholdChanged = (event: Event) => {
+      const detail = (event as CustomEvent<StoredHouseholdSelection>).detail
+      setHouseholdMeta(() => ({
+        name: detail?.name ?? getStoredHouseholdName(),
+        defaultCurrency: detail?.default_currency || 'CNY',
+        timezone: detail?.timezone || 'Asia/Shanghai',
+      }))
+    }
+    window.addEventListener(HOUSEHOLD_CHANGED_EVENT, onHouseholdChanged)
+    return () => window.removeEventListener(HOUSEHOLD_CHANGED_EVENT, onHouseholdChanged)
+  }, [])
 
   return (
     <div className="app-shell">
@@ -206,22 +232,22 @@ export function AppShell() {
           拍照
         </button>
         <div className="app-sidebar-footer">
-          {householdName ? `家庭 ${householdName}` : '家庭'}
+          {householdMeta.name ? `家庭 ${householdMeta.name}` : '家庭'}
         </div>
       </aside>
 
       <div className="app-main">
         <header className="app-topbar">
           <span className="app-topbar-item">家庭</span>
-          <span className="app-topbar-item">CNY</span>
-          <span className="app-topbar-item">Asia/Shanghai</span>
+          <span className="app-topbar-item">{householdMeta.defaultCurrency}</span>
+          <span className="app-topbar-item">{householdMeta.timezone}</span>
           <span className="app-topbar-spacer" />
           <ThemeToggle />
           <NotificationsBell />
           <AccountMenu />
         </header>
         <main className="app-content">
-          <HouseholdGate onHouseholdReady={setHouseholdName} />
+          <HouseholdGate onHouseholdReady={handleHouseholdReady} />
         </main>
       </div>
 

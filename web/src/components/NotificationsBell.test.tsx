@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { STORAGE_KEYS } from '../lib/auth'
+import { STORAGE_KEYS, selectStoredHousehold } from '../lib/auth'
 import type { AppNotification } from '../lib/api'
 import { NotificationsBell } from './NotificationsBell'
 
@@ -140,6 +140,50 @@ describe('NotificationsBell', () => {
     expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/v2/notifications/read'))).toHaveLength(1)
     expect(screen.queryByText('1')).toBeNull()
     expect(screen.getByRole('button', { name: '通知' })).toBeDefined()
+  })
+
+  it('a slower old-household response cannot overwrite the newly selected household', async () => {
+    const secondHousehold = {
+      id: 'household-2',
+      name: '娘家',
+      default_currency: 'VND',
+      timezone: 'Asia/Ho_Chi_Minh',
+    }
+    const oldNotification = { ...NOTIFICATION, id: 'old-notif', household_id: NOTIFICATION.household_id }
+    const newNotification = {
+      ...NOTIFICATION,
+      id: 'new-notif',
+      household_id: secondHousehold.id,
+      payload_json: { message: '牛奶快过期了，请确认是否已用完。' },
+    }
+    const resolvers = new Map<string, (response: Response) => void>()
+    const fetchMock = vi.fn((url: string, _init?: RequestInit) => {
+      if (url.startsWith('/api/v2/notifications?')) {
+        const household = new URLSearchParams(url.split('?')[1]).get('household_id') ?? 'unknown'
+        return new Promise<Response>((resolve) => {
+          resolvers.set(household, resolve)
+        })
+      }
+      return Promise.resolve(jsonResponse(null, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<NotificationsBell />)
+    await waitFor(() => expect(resolvers.has(NOTIFICATION.household_id)).toBe(true))
+    act(() => {
+      selectStoredHousehold(secondHousehold)
+    })
+    await waitFor(() => expect(resolvers.has(secondHousehold.id)).toBe(true))
+
+    resolvers.get(NOTIFICATION.household_id)?.(jsonResponse([oldNotification]))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByText('1')).toBeNull()
+
+    resolvers.get(secondHousehold.id)?.(jsonResponse([newNotification]))
+    expect(await screen.findByText('1')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: '通知（1 条未读）' }))
+    expect(await screen.findByText('牛奶快过期了，请确认是否已用完。')).toBeDefined()
+    expect(screen.queryByText('鸡蛋快过期了，请确认是否已用完。')).toBeNull()
   })
 
   it('shows a localized read-sync failure without clearing unread state', async () => {

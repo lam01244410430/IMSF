@@ -11,7 +11,7 @@
  */
 import { useAnimatedList } from '../lib/use-animated-list'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getStoredHouseholdId } from '../lib/auth'
+import { getStoredHouseholdId, HOUSEHOLD_CHANGED_EVENT } from '../lib/auth'
 import {
   isOpenNotification,
   isUnreadNotification,
@@ -71,6 +71,7 @@ export function NotificationsBell() {
   const openRef = useRef(false)
   const readPendingRef = useRef(new Set<string>())
   const readSyncedRef = useRef(new Set<string>())
+  const loadVersionRef = useRef(0)
 
   const closePanel = useCallback(() => {
     openRef.current = false
@@ -78,6 +79,7 @@ export function NotificationsBell() {
   }, [])
 
   const load = useCallback(async (showLoading = true): Promise<AppNotification[]> => {
+    const version = ++loadVersionRef.current
     if (showLoading) {
       setLoading(true)
       setError(null)
@@ -90,17 +92,22 @@ export function NotificationsBell() {
         householdId = list[0]?.id ?? null
       }
       if (!householdId) {
-        setItems([])
+        if (version === loadVersionRef.current) setItems([])
         return []
       }
       const rows = await listNotifications(householdId, 20)
+      // A household switch starts a newer load; never let the old household's
+      // slower response overwrite it or mark the wrong rows read.
+      if (version !== loadVersionRef.current) return []
       setItems((prev) => mergeNotificationRows(rows, prev))
       return rows
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载通知失败')
+      if (version === loadVersionRef.current) {
+        setError(err instanceof Error ? err.message : '加载通知失败')
+      }
       return []
     } finally {
-      if (showLoading) setLoading(false)
+      if (version === loadVersionRef.current) setLoading(false)
     }
   }, [])
 
@@ -138,6 +145,16 @@ export function NotificationsBell() {
     return () => {
       active = false
     }
+  }, [load])
+
+  useEffect(() => {
+    const onHouseholdChanged = () => {
+      setItems([])
+      setError(null)
+      void load(false)
+    }
+    window.addEventListener(HOUSEHOLD_CHANGED_EVENT, onHouseholdChanged)
+    return () => window.removeEventListener(HOUSEHOLD_CHANGED_EVENT, onHouseholdChanged)
   }, [load])
 
   const toggle = () => {

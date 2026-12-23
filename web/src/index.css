@@ -2322,6 +2322,11 @@ select:focus-visible {
   max-width: 420px;
 }
 
+.mine-household-switch {
+  max-width: 420px;
+  margin-bottom: 16px;
+}
+
 .household-gate {
   max-width: 520px;
   padding: 32px 0;

@@ -63,6 +63,14 @@ export class AuthExpiredError extends Error {
 }
 
 export const USER_PROFILE_UPDATED_EVENT = 'imsf:user-profile-updated'
+export const HOUSEHOLD_CHANGED_EVENT = 'imsf:household-changed'
+
+export interface StoredHouseholdSelection {
+  id: string
+  name: string
+  default_currency: string
+  timezone: string
+}
 
 export class ApiError extends Error {
   status: number
@@ -137,6 +145,15 @@ export function getStoredHouseholdName(): string | null {
 
 export function setStoredHouseholdName(name: string): void {
   storageSet(STORAGE_KEYS.householdName, name)
+}
+
+/** Select the active household after an explicit user choice. The shell and
+ *  household-scoped hooks listen for this event; login/bootstrap corrections
+ *  intentionally do not use it because they are not a user switch. */
+export function selectStoredHousehold(household: StoredHouseholdSelection): void {
+  setStoredHouseholdId(household.id)
+  setStoredHouseholdName(household.name)
+  window.dispatchEvent(new CustomEvent(HOUSEHOLD_CHANGED_EVENT, { detail: household }))
 }
 
 export function getStoredUserName(): string | null {

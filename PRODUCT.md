@@ -143,6 +143,9 @@ Around that core, IMSF provides:
   household selection, trims the name server-side, and rejects blank or
   over-100-character names with 422. Accounts that already have a stored
   household render optimistically while the shell verifies membership.
+  Accounts with multiple households can switch the active ledger from the web
+  我的 page; the shell chrome, notification bell and household-scoped hooks
+  follow that explicit selection, including its currency and timezone.
 - **Admin dashboard (Dashboard Phase C, 2026-11-22):** `/admin/*` is
   a separate area from the family app, with its own shell
   (`AdminShell` — the user `AppShell` sidebar is unchanged) and a
