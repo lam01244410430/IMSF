@@ -117,15 +117,38 @@ export default function HouseholdSharingCard({ household }: HouseholdSharingCard
   })
 
   const removeMutation = useMutation({
-    mutationFn: (userId: string) => removeHouseholdMember(householdId!, userId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['household-members', householdId] })
-      showToast('成员已移除', 'success')
+    mutationFn: ({ member }: { member: HouseholdMember; startingUserId: string | null }) =>
+      removeHouseholdMember(householdId!, member.user_id),
+    onSuccess: (_result, variables) => {
+      // Logout/account switch cannot cancel the accepted DELETE, but it must
+      // cancel client-side selection changes. startingUserId is mutation
+      // context carried through `variables`, not part of the API payload.
+      const session = useSessionStore.getState()
+      if (!session.isLoggedIn || (session.user?.id ?? null) !== variables.startingUserId) return
+      const member = variables.member
+      if (!member.is_self) {
+        void queryClient.invalidateQueries({ queryKey: ['household-members', householdId] })
+        showToast('成员已移除', 'success')
+        return
+      }
+      queryClient.setQueryData<Household[]>(['households'], (old) =>
+        (old ?? []).filter((item) => item.id !== householdId))
+      queryClient.removeQueries({ queryKey: ['household-members', householdId] })
+      queryClient.removeQueries({ queryKey: ['household-invites', householdId] })
+      useSessionStore.getState().removeHousehold(
+        householdId!,
+        queryClient.getQueryData<Household[]>(['households']) ?? [],
+      )
+      void queryClient.invalidateQueries({ queryKey: ['households'] })
+      showToast('已退出家庭账本', 'success')
     },
-    onError: (err: unknown) => {
+    onError: (err: unknown, variables) => {
+      const session = useSessionStore.getState()
+      if (!session.isLoggedIn || (session.user?.id ?? null) !== variables.startingUserId) return
+      const fallback = variables.member.is_self ? '退出家庭账本失败，请稍后重试' : '移除成员失败，请稍后重试'
       showToast(err instanceof ApiError && err.status === 409
-        ? '不能移除家庭所有者'
-        : errorText(err, '移除成员失败，请稍后重试'), 'error')
+        ? '家庭所有者不能退出或被移除'
+        : errorText(err, fallback), 'error')
     },
   })
 
@@ -155,12 +178,26 @@ export default function HouseholdSharingCard({ household }: HouseholdSharingCard
   }
 
   const handleRemoveMember = async (member: HouseholdMember) => {
-    const ok = await confirmDialog({
+    const effectiveIsSelf = member.is_self ||
+      member.user_id === useSessionStore.getState().user?.id
+    const effectiveMember = effectiveIsSelf === member.is_self
+      ? member
+      : { ...member, is_self: effectiveIsSelf }
+    const ok = await confirmDialog(effectiveMember.is_self ? {
+      title: '退出家庭账本',
+      content: '确定退出该家庭账本吗？你将立即失去访问权限；你之前添加的数据会保留在该账本中。',
+      confirmText: '退出',
+    } : {
       title: '移除成员',
       content: '确定移除该成员吗？其访问权限会立即停止；尚未使用的邀请需单独撤销。',
       confirmText: '移除',
     })
-    if (ok) removeMutation.mutate(member.user_id)
+    if (ok) {
+      removeMutation.mutate({
+        member: effectiveMember,
+        startingUserId: useSessionStore.getState().user?.id ?? null,
+      })
+    }
   }
 
   return (
@@ -189,8 +226,8 @@ export default function HouseholdSharingCard({ household }: HouseholdSharingCard
               <Text style={{ fontSize: 13, color: tokens.color.error }}>成员列表加载失败，请稍后重试</Text>
             ) : (
               members.map((member) => {
-                const isSelf = member.user_id === currentUserId
-                const canRemove = isOwner && member.role !== 'owner' && !isSelf
+                const isSelf = member.is_self || member.user_id === currentUserId
+                const canRemove = member.role !== 'owner' && (isSelf || isOwner)
                 return (
                   <View
                     key={member.user_id}
@@ -214,11 +251,11 @@ export default function HouseholdSharingCard({ household }: HouseholdSharingCard
                       <Button
                         variant='outline'
                         size='small'
-                        loading={removeMutation.isPending && removeMutation.variables === member.user_id}
+                        loading={removeMutation.isPending && removeMutation.variables?.member.user_id === member.user_id}
                         disabled={removeMutation.isPending}
                         onClick={() => void handleRemoveMember(member)}
                       >
-                        移除
+                        {isSelf ? '退出' : '移除'}
                       </Button>
                     ) : null}
                   </View>

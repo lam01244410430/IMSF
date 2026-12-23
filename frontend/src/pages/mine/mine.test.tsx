@@ -36,8 +36,8 @@ beforeEach(() => {
       return Promise.resolve({
         statusCode: 200,
         data: [
-          { user_id: 'u-1', name: '我', role: 'owner', joined_at: null },
-          { user_id: 'u-2', name: '妈妈', role: 'member', joined_at: null },
+          { user_id: 'u-1', name: '我', role: 'owner', joined_at: null, is_self: true },
+          { user_id: 'u-2', name: '妈妈', role: 'member', joined_at: null, is_self: false },
         ],
       }) as never
     }
@@ -232,7 +232,7 @@ describe('Mine page', () => {
       if (url.includes('/members')) {
         return Promise.resolve({
           statusCode: 200,
-          data: [{ user_id: 'u-1', name: '我', role: 'owner', joined_at: null }],
+          data: [{ user_id: 'u-1', name: '我', role: 'owner', joined_at: null, is_self: true }],
         }) as never
       }
       if (url.includes('/invites')) {
@@ -328,7 +328,7 @@ describe('Mine page', () => {
       if (url.includes('/members')) {
         return Promise.resolve({
           statusCode: 200,
-          data: [{ user_id: 'u-1', name: '我', role: 'owner', joined_at: null }],
+          data: [{ user_id: 'u-1', name: '我', role: 'owner', joined_at: null, is_self: true }],
         }) as never
       }
       if (url.includes('/invites')) {
@@ -360,6 +360,96 @@ describe('Mine page', () => {
     await waitFor(() => {
       expect(screen.getByText('暂无有效邀请')).toBeTruthy()
     })
+  })
+
+
+  it('member tự rời household active và chuyển sang household còn lại', async () => {
+    useSessionStore.setState({
+      currentHouseholdId: 'h-1',
+      households: [{ id: 'h-1', name: '家' }, { id: 'h-2', name: '娘家' }],
+    })
+    taroMock.setStorageSync(STORAGE_KEYS.household, 'h-1')
+    let leftHousehold = false
+    vi.mocked(taroMock.request).mockImplementation((opts) => {
+      const url = String(opts.url)
+      if (opts.method === 'DELETE' && url.includes('/members/u-1')) {
+        leftHousehold = true
+        return Promise.resolve({ statusCode: 204, data: null }) as never
+      }
+      if (url.includes('/members')) {
+        return Promise.resolve({
+          statusCode: 200,
+          data: [
+            { user_id: 'u-2', name: '妈妈', role: 'owner', joined_at: null, is_self: false },
+            { user_id: 'u-1', name: '我', role: 'member', joined_at: null, is_self: true },
+          ],
+        }) as never
+      }
+      if (url.includes('/invites')) return Promise.resolve({ statusCode: 200, data: [] }) as never
+      return Promise.resolve({
+        statusCode: 200,
+        data: leftHousehold ? [
+          { id: 'h-2', name: '娘家', default_currency: 'VND', timezone: 'Asia/Ho_Chi_Minh', locale: 'vi', created_at: null, role: 'owner' },
+        ] : [
+          { id: 'h-1', name: '家', default_currency: 'CNY', timezone: 'Asia/Shanghai', locale: 'zh-CN', created_at: null, role: 'member' },
+          { id: 'h-2', name: '娘家', default_currency: 'VND', timezone: 'Asia/Ho_Chi_Minh', locale: 'vi', created_at: null, role: 'owner' },
+        ],
+      }) as never
+    })
+
+    renderMine()
+    fireEvent.click(await screen.findByRole('button', { name: '退出' }))
+    expect(await screen.findByText('确定退出该家庭账本吗？你将立即失去访问权限；你之前添加的数据会保留在该账本中。')).toBeTruthy()
+    const confirmButtons = screen.getAllByRole('button', { name: '退出' })
+    fireEvent.click(confirmButtons[confirmButtons.length - 1])
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().currentHouseholdId).toBe('h-2')
+    })
+    expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('h-2')
+    expect(taroMock.request).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'DELETE',
+      url: expect.stringContaining('/api/v2/households/h-1/members/u-1'),
+    }))
+  })
+
+  it('member rời household cuối cùng thì quay lại onboarding tạo/join', async () => {
+    useSessionStore.setState({ currentHouseholdId: 'h-1', households: [{ id: 'h-1', name: '家' }] })
+    taroMock.setStorageSync(STORAGE_KEYS.household, 'h-1')
+    let leftHousehold = false
+    vi.mocked(taroMock.request).mockImplementation((opts) => {
+      const url = String(opts.url)
+      if (opts.method === 'DELETE' && url.includes('/members/u-1')) {
+        leftHousehold = true
+        return Promise.resolve({ statusCode: 204, data: null }) as never
+      }
+      if (url.includes('/members')) {
+        return Promise.resolve({
+          statusCode: 200,
+          data: [
+            { user_id: 'u-2', name: '妈妈', role: 'owner', joined_at: null, is_self: false },
+            { user_id: 'u-1', name: '我', role: 'member', joined_at: null, is_self: true },
+          ],
+        }) as never
+      }
+      if (url.includes('/invites')) return Promise.resolve({ statusCode: 200, data: [] }) as never
+      return Promise.resolve({
+        statusCode: 200,
+        data: leftHousehold ? [] : [{ id: 'h-1', name: '家', default_currency: 'CNY', timezone: 'Asia/Shanghai', locale: 'zh-CN', created_at: null, role: 'member' }],
+      }) as never
+    })
+
+    renderMine()
+    fireEvent.click(await screen.findByRole('button', { name: '退出' }))
+    const confirmButtons = screen.getAllByRole('button', { name: '退出' })
+    fireEvent.click(confirmButtons[confirmButtons.length - 1])
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().currentHouseholdId).toBeNull()
+    })
+    expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('')
+    expect(await screen.findByRole('button', { name: '创建家庭账本' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '加入家庭账本' })).toBeTruthy()
   })
 
   it('owner xoá member sau xác nhận và không xoá chính owner/self', async () => {

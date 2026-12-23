@@ -16,9 +16,13 @@ import { Link, useNavigate } from 'react-router'
 import {
   ApiError,
   changeEmailPassword,
+  clearStoredHouseholdSelection,
+  decodeJwtSub,
+  getAccessToken,
   getStoredHouseholdId,
   getStoredUserEmail,
   getStoredUserName,
+  isLoggedIn,
   logout,
   selectStoredHousehold,
   updateProfileName,
@@ -256,14 +260,43 @@ export function MinePage() {
 
   async function handleMemberRemove(member: HouseholdMember) {
     if (!currentHousehold || removingMemberId) return
-    if (!window.confirm(t['mine.removeMemberConfirm'])) return
+    const isSelfLeave = member.is_self
+    const confirmKey: keyof Dict = isSelfLeave ? 'mine.leaveHouseholdConfirm' : 'mine.removeMemberConfirm'
+    if (!window.confirm(t[confirmKey])) return
     setRemovingMemberId(member.user_id)
     setMemberActionError(null)
+    const startingUserId = decodeJwtSub(getAccessToken())
     try {
-      await removeHouseholdMember(currentHousehold.id, member.user_id)
-      setMembers((current) => current.filter((item) => item.user_id !== member.user_id))
+      const leavingHouseholdId = currentHousehold.id
+      await removeHouseholdMember(leavingHouseholdId, member.user_id)
+      // Logout/account switch cannot cancel an already accepted DELETE, but
+      // it must cancel client-side selection changes that would restore or
+      // leak household state into the new session.
+      if (!isLoggedIn() || decodeJwtSub(getAccessToken()) !== startingUserId) return
+      if (!isSelfLeave) {
+        setMembers((current) => current.filter((item) => item.user_id !== member.user_id))
+        return
+      }
+      const remaining = households.filter((household) => household.id !== leavingHouseholdId)
+      setHouseholds(remaining)
+      const selectedAfterRequest = getStoredHouseholdId()
+      const next = remaining.find((household) => household.id === selectedAfterRequest) ?? remaining[0]
+      if (next) {
+        selectStoredHousehold(next)
+        setSelectedHouseholdId(next.id)
+      } else {
+        clearStoredHouseholdSelection()
+        setSelectedHouseholdId(null)
+      }
+      setInvite(null)
+      setInviteError(null)
+      setInviteActionError(null)
+      setSharingError(null)
+      setSharingLoaded(false)
+      setMembers([])
+      setActiveInvites([])
     } catch {
-      setMemberActionError('mine.removeMemberFailed')
+      setMemberActionError(isSelfLeave ? 'mine.leaveHouseholdFailed' : 'mine.removeMemberFailed')
     } finally {
       setRemovingMemberId(null)
     }
@@ -464,7 +497,7 @@ export function MinePage() {
                     <span className="mine-member-role">
                       {member.role === 'owner' ? t['mine.roleOwner'] : t['mine.roleMember']}
                     </span>
-                    {currentHouseholdOwner && member.role !== 'owner' ? (
+                    {member.role !== 'owner' && (member.is_self || currentHouseholdOwner) ? (
                       <button
                         type="button"
                         className="btn btn-outline mine-inline-action"
@@ -474,8 +507,8 @@ export function MinePage() {
                         }}
                       >
                         {removingMemberId === member.user_id
-                          ? t['mine.removingMember']
-                          : t['mine.removeMember']}
+                          ? (member.is_self ? t['mine.leavingHousehold'] : t['mine.removingMember'])
+                          : (member.is_self ? t['mine.leaveHousehold'] : t['mine.removeMember'])}
                       </button>
                     ) : null}
                   </li>

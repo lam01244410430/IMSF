@@ -839,6 +839,7 @@ def test_household_member_list_and_owner_removal_end_access(db_engine):
     body = members.json()
     assert [row["role"] for row in body] == ["owner", "member"]
     assert body[1]["user_id"] == member["user"]["id"]
+    assert [row["is_self"] for row in body] == [False, True]
     assert "email" not in body[0]
     assert "email" not in body[1]
     assert auth_get(
@@ -850,15 +851,23 @@ def test_household_member_list_and_owner_removal_end_access(db_engine):
         f"/api/v2/households/{household['id']}/members/{owner['user']['id']}",
         owner["access_token"],
     ).status_code == 409
+    second_member = register("manage-second-member@example.com").json()
+    second_invite = create_invite(owner["access_token"], household["id"]).json()
+    assert join_with_code(second_member["access_token"], second_invite["code"]).status_code == 200
     assert auth_delete(
-        f"/api/v2/households/{household['id']}/members/{member['user']['id']}",
+        f"/api/v2/households/{household['id']}/members/{second_member['user']['id']}",
         member["access_token"],
     ).status_code == 403
     assert auth_delete(
         f"/api/v2/households/{household['id']}/members/{member['user']['id']}",
-        owner["access_token"],
+        member["access_token"],
     ).status_code == 204
     assert auth_get("/api/v2/households", member["access_token"]).json() == []
+    assert auth_delete(
+        f"/api/v2/households/{household['id']}/members/{second_member['user']['id']}",
+        owner["access_token"],
+    ).status_code == 204
+    assert auth_get("/api/v2/households", second_member["access_token"]).json() == []
 
 
 def test_household_invite_metadata_and_revoke_block_join(db_engine):

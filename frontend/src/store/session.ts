@@ -21,6 +21,7 @@ interface SessionState {
   setSession: (user: AuthUser, households: HouseholdSummary[]) => void
   setCurrentHousehold: (id: string) => void
   addHousehold: (household: HouseholdSummary) => void
+  removeHousehold: (id: string, fallbackHouseholds?: HouseholdSummary[]) => void
   clearSession: () => void
 }
 
@@ -52,6 +53,19 @@ export const useSessionStore = create<SessionState>()((set) => ({
         : [...state.households, household],
       currentHouseholdId: household.id,
     }))
+  },
+  removeHousehold: (id, fallbackHouseholds = []) => {
+    set((state) => {
+      const known = [...state.households, ...fallbackHouseholds]
+      const households = known.filter((household, index) =>
+        household.id !== id && known.findIndex((item) => item.id === household.id) === index)
+      const currentHouseholdId = state.currentHouseholdId === id
+        ? households[0]?.id ?? null
+        : state.currentHouseholdId
+      if (currentHouseholdId) setStoredHouseholdId(currentHouseholdId)
+      else clearStoredHouseholdId()
+      return { households, currentHouseholdId }
+    })
   },
   clearSession: () => set({ user: null, households: [], isLoggedIn: false, currentHouseholdId: null }),
 }))

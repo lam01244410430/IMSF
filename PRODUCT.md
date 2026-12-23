@@ -152,8 +152,9 @@ Around that core, IMSF provides:
   accounts can join from the same page; the Mini Program 我的 page exposes the
   same join, invite, member-list, revocation and member-removal flows. Only
   the SHA-256 hash is stored. Owners can revoke unused invitations and remove
-  non-owner members; because membership is checked live, removed access ends
-  immediately.
+  non-owner members; non-owner members can also leave a household themselves.
+  Because membership is checked live, removed or relinquished access ends
+  immediately, while data already contributed stays in the household ledger.
 - **Admin dashboard (Dashboard Phase C, 2026-11-22):** `/admin/*` is
   a separate area from the family app, with its own shell
   (`AdminShell` — the user `AppShell` sidebar is unchanged) and a

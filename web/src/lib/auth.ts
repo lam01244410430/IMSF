@@ -156,6 +156,13 @@ export function selectStoredHousehold(household: StoredHouseholdSelection): void
   window.dispatchEvent(new CustomEvent(HOUSEHOLD_CHANGED_EVENT, { detail: household }))
 }
 
+/** Clear the active household after it stops belonging to this account. */
+export function clearStoredHouseholdSelection(): void {
+  storageRemove(STORAGE_KEYS.household)
+  storageRemove(STORAGE_KEYS.householdName)
+  window.dispatchEvent(new CustomEvent(HOUSEHOLD_CHANGED_EVENT, { detail: null }))
+}
+
 export function getStoredUserName(): string | null {
   return storageGet(STORAGE_KEYS.userName) || null
 }
@@ -207,6 +214,18 @@ function base64UrlDecode(input: string): string {
   const base64 = input.replace(/-/g, '+').replace(/_/g, '/')
   const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
   return globalThis.atob(padded)
+}
+
+/** Decode `sub` from a JWT payload — identity continuity only, no verify. */
+export function decodeJwtSub(token: string): string | null {
+  try {
+    const payload = token.split('.')[1]
+    if (!payload) return null
+    const json = JSON.parse(base64UrlDecode(payload)) as { sub?: unknown }
+    return typeof json.sub === 'string' ? json.sub : null
+  } catch {
+    return null
+  }
 }
 
 /** Decode `exp` from a JWT payload — expiry check only, no verify. */

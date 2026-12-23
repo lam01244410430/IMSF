@@ -40,6 +40,22 @@ describe('session store bootstrap', () => {
     expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('h-1')
   })
 
+  it('removeHousehold dùng fallback query cache khi cold-start chưa hydrate danh sách', async () => {
+    const { useSessionStore } = await import('./session')
+    useSessionStore.setState({
+      user: { id: 'u-new' },
+      isLoggedIn: true,
+      households: [],
+      currentHouseholdId: 'h-left',
+    })
+    useSessionStore.getState().removeHousehold('h-left', [
+      { id: 'h-next', name: '娘家' },
+    ])
+    expect(useSessionStore.getState().households).toEqual([{ id: 'h-next', name: '娘家' }])
+    expect(useSessionStore.getState().currentHouseholdId).toBe('h-next')
+    expect(taroMock.getStorageSync(STORAGE_KEYS.household)).toBe('h-next')
+  })
+
   it('addHousehold thêm household mới và chọn làm current', async () => {
     const { useSessionStore } = await import('./session')
     useSessionStore.getState().setSession({ id: 'u-new' }, [])
