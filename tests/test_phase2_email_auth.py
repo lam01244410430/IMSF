@@ -622,6 +622,44 @@ def test_wechat_login_still_present_503(monkeypatch):
     assert r.json()["detail"] == "WeChat login not configured"
 
 
+def test_wechat_login_failure_does_not_echo_upstream_payload(monkeypatch):
+    from app.api import auth as auth_api
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "errcode": 40029,
+                "errmsg": "invalid code",
+                "session_key": "upstream-session-key-must-not-leak",
+            }
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setenv("WECHAT_APPID", "appid")
+    monkeypatch.setenv("WECHAT_SECRET", "secret")
+    monkeypatch.setattr(auth_api.httpx, "Client", FakeClient)
+
+    r = client.post("/api/v2/auth/wechat", json={"code": "dummy"})
+    assert r.status_code == 401
+    assert r.json()["detail"] == "WeChat code2session failed"
+    assert "upstream-session-key-must-not-leak" not in r.text
+    assert "invalid code" not in r.text
+
+
 # --- migration gate (LAST: downgrades the disposable DB, then restores) ----
 
 # NOTE (Phase 3 blog): this gate tracks alembic HEAD, not a fixed
