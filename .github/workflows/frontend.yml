@@ -66,6 +66,8 @@ jobs:
         run: npm run test -- --run
       - name: Build weapp
         run: npm run build:weapp
+      - name: Audit production dependencies
+        run: npm run audit:production
       - name: Platform twins check
         run: node scripts/check-platform-twins.mjs
       - name: Bundle size check
