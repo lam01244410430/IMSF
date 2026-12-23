@@ -189,10 +189,14 @@ def extend_item(item_id: uuid.UUID,
         today = _household_today(conn, uuid.UUID(str(row[1])))
         # A null expiry has nothing to add to: extend from today.
         base = row[12] if row[12] else today
+        try:
+            expiry = base + timedelta(days=days)
+        except OverflowError:
+            raise HTTPException(status_code=400, detail="days is too large")
         conn.execute(
             text("UPDATE inventory_items"
                  " SET auto_expiry_date=:exp, updated_at=now()"
                  " WHERE id=:iid"),
-            {"exp": base + timedelta(days=days), "iid": item_id},
+            {"exp": expiry, "iid": item_id},
         )
         return _load_item_or_404(conn, item_id, today)
