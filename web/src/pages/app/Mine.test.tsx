@@ -270,3 +270,95 @@ describe('MinePage password change', () => {
     expect(await screen.findByText('当前密码不正确')).toBeDefined()
   })
 })
+
+
+describe('MinePage display-name editing', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    resetAuthState()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function renderPage() {
+    return render(
+      <MemoryRouter>
+        <MinePage />
+      </MemoryRouter>,
+    )
+  }
+
+  function stubProfilePatch(response: () => Response) {
+    const fetchMock = vi.fn((url: string, _options?: RequestInit) => {
+      if (url.startsWith('/api/v2/households'))
+        return Promise.resolve(jsonResponse([HOUSEHOLD]))
+      if (url === '/api/v2/auth/profile')
+        return Promise.resolve(response())
+      return Promise.resolve(jsonResponse(null, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('trims and saves the display name, then updates local state and storage', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredUserName('Old Name')
+    window.localStorage.setItem(STORAGE_KEYS.email, 'lam@example.com')
+    const fetchMock = stubProfilePatch(() =>
+      jsonResponse({ id: 'u-1', email: 'lam@example.com', name: 'New Name' }),
+    )
+    renderPage()
+
+    fireEvent.change(screen.getByLabelText('显示名称'), {
+      target: { value: '  New Name  ' },
+    })
+    const save = screen.getByRole('button', { name: '保存名称' })
+    fireEvent.click(save)
+    fireEvent.click(save)
+
+    expect(await screen.findByText('显示名称已更新。')).toBeDefined()
+    const posts = fetchMock.mock.calls.filter(([url]) => url === '/api/v2/auth/profile')
+    expect(posts).toHaveLength(1)
+    const init = posts[0][1] as RequestInit
+    expect(init.method).toBe('PATCH')
+    expect(init.body).toBe(JSON.stringify({ name: 'New Name' }))
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer access-1')
+    expect(window.localStorage.getItem(STORAGE_KEYS.userName)).toBe('New Name')
+    const values = Array.from(document.querySelectorAll('.mine-list dd')).map((el) => el.textContent)
+    expect(values[0]).toBe('New Name')
+  })
+
+  it('blank display name stays local and does not PATCH', () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredUserName('Old Name')
+    const fetchMock = stubProfilePatch(() => jsonResponse({}, 500))
+    renderPage()
+    fireEvent.change(screen.getByLabelText('显示名称'), {
+      target: { value: '   ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存名称' }))
+
+    expect(screen.getByText('请输入显示名称')).toBeDefined()
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/v2/auth/profile')).toBe(false)
+  })
+
+  it('server failure shows the friendly error and keeps the old name', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredUserName('Old Name')
+    stubProfilePatch(() => jsonResponse({ detail: 'database down' }, 500))
+    renderPage()
+    fireEvent.change(screen.getByLabelText('显示名称'), {
+      target: { value: 'New Name' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存名称' }))
+
+    expect(await screen.findByText('更新显示名称失败，请稍后重试。')).toBeDefined()
+    expect(window.localStorage.getItem(STORAGE_KEYS.userName)).toBe('Old Name')
+    const values = Array.from(document.querySelectorAll('.mine-list dd')).map((el) => el.textContent)
+    expect(values[0]).toBe('Old Name')
+  })
+})

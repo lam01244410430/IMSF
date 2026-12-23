@@ -112,8 +112,12 @@ same secret variables; never print or commit those values.
   successful change increments `auth_version`, invalidates prior access and
   refresh tokens and returns fresh tokens for the current session. The
   existing password-lockout state applies to this endpoint too, so a valid
-  bearer token cannot bypass online-guessing protection. **No email
-  verification in v1** (no SMTP) and **no forgot/reset email flow**.
+  bearer token cannot bypass online-guessing protection. Authenticated
+  users (email or WeChat) can update their display name with
+  `PATCH /api/v2/auth/profile`; names are trimmed, must be non-empty,
+  and are limited to the 100-character database column. Profile updates
+  do not rotate `auth_version`. **No email verification in v1** (no
+  SMTP) and **no forgot/reset email flow**.
 - **Admin password reset (manual operator command only):** run
   `python scripts/admin_reset_password.py --email user@example.com` against
   the production database as an Altare command job or equivalent operator

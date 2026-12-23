@@ -261,6 +261,16 @@ def test_register_concurrent_duplicate_gets_409_not_500(db_engine, monkeypatch):
     assert get_user_row("race@example.com") is not None
 
 
+def test_register_422_name_too_long_and_trims_display_name(db_engine):
+    assert register(
+        "long-name@example.com", name="x" * 101,
+    ).status_code == 422
+    r = register("trim-name@example.com", name="  Alice Example  ")
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["name"] == "Alice Example"
+    assert get_user_row("trim-name@example.com")[3] == "Alice Example"
+
+
 def test_register_422_household_name_too_long(db_engine):
     assert register(
         "long-household@example.com", household_name="x" * 101,
@@ -523,6 +533,46 @@ def test_change_password_concurrent_changes_do_not_overwrite(db_engine):
     loser = next(response for response in responses if response.status_code == 409)
     assert loser.json()["detail"] == (
         "Password changed by another session; log in again")
+
+
+# --- profile display-name update ------------------------------------------
+
+def update_profile(token, name):
+    return client.patch(
+        "/api/v2/auth/profile",
+        json={"name": name},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def test_update_profile_name_persists_without_rotating_tokens(db_engine):
+    registered = register("profile@example.com", name="Old Name").json()
+    token = registered["access_token"]
+    refresh = registered["refresh_token"]
+
+    response = update_profile(token, "  New Name  ")
+    assert response.status_code == 200, response.text
+    assert response.json()["name"] == "New Name"
+    assert response.json()["email"] == "profile@example.com"
+    assert get_user_row("profile@example.com")[3] == "New Name"
+    assert auth_get("/api/v2/households", token).status_code == 200
+    assert refresh_token(refresh).status_code == 200
+
+
+def test_update_profile_validation_and_auth(db_engine):
+    registered = register("profile-validation@example.com").json()
+    token = registered["access_token"]
+    for name in ("", "   ", "x" * 101):
+        assert update_profile(token, name).status_code == 422
+    assert update_profile(token, "x" * 100).status_code == 200
+    assert client.patch(
+        "/api/v2/auth/profile", json={"name": "No Auth"},
+    ).status_code == 401
+    assert client.patch(
+        "/api/v2/auth/profile",
+        json={"name": "Service Rename"},
+        headers={"Authorization": "Bearer test-service-token"},
+    ).status_code == 403
 
 
 # --- database-backed auth throttling regression tests ----------------------

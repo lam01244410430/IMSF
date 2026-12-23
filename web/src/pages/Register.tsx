@@ -188,6 +188,7 @@ export function RegisterPage() {
             id="register-name"
             type="text"
             autoComplete="name"
+            maxLength={100}
             value={name}
             onChange={(event) => {
               setName(event.target.value)
@@ -202,6 +203,7 @@ export function RegisterPage() {
             id="register-household"
             type="text"
             autoComplete="off"
+            maxLength={100}
             value={householdName}
             onChange={(event) => {
               setHouseholdName(event.target.value)

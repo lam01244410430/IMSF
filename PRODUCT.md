@@ -95,6 +95,8 @@ Around that core, IMSF provides:
   endpoints, argon2id); the WeChat Mini Program uses **WeChat login**.
   Tokens use the existing keys `imsf2.access_token` /
   `imsf2.refresh_token` / `imsf2.household_id`, single-flight refresh.
+  Authenticated users own a canonical 100-character display name through
+  `PATCH /api/v2/auth/profile`; web stores only a local cache for chrome.
 - **WeChat template messages are NOT available:** Lam's Mini Program
   account has no template-message function (error 48001, confirmed
   2026-11-21). Notifications run on the in-app channel (the designed
