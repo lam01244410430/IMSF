@@ -23,8 +23,10 @@ track what they spend, and want nothing wasted.
 
 ## Stack
 
-- Backend: Python FastAPI, API `/api/v2`, on Oregon EC2 :8002 behind Caddy
-  :80; PostgreSQL + Redis. No API change in this reform.
+- Backend: Python FastAPI, API `/api/v2`, on Altare at
+  https://imsf.go.altare.global; PostgreSQL + Redis/Valkey. The old
+  Oregon EC2 backend is stopped and is not the production target. No API
+  change in this reform.
 - Website (`web/`): Vite 8.3.8 + React 18.3.1 + TypeScript 5.9.3 +
   Tailwind CSS 4.3.0 + DaisyUI 5.8.2 (themes `imsf-swiss` light +
   `imsf-swiss-dark`, default light, choice in localStorage
@@ -237,8 +239,9 @@ Constraints that future work must preserve:
   `IMSF-v2` (`jL0zlVLR9NxURqHV5OOZaq`, Screen 1 built; MCP blocked on
   Starter tool-call limit).
 - Shipped code: backend main @ 20c908b (Phase 2 email login); frontend
-  FE-01–FE-04 on main; live API on Oregon :8002; H5 at
-  https://imsf-v2-web.vercel.app (verified working via Vercel proxy).
+  FE-01–FE-04 on main. The Oregon live API and retired H5 URL that were
+  present when this evidence was captured are historical; current
+  production endpoints are in `README.md` and `docs/operations.md`.
 - DaisyUI decision: Codex verdict 2026-11-21 ~20:47 — DaisyUI 5.8.2 +
   Tailwind v4 for `web/`, Impeccable for quality control, MUI as fallback.
 - The >90% receipt-eval gate still needs 50 real simplified-Chinese +
