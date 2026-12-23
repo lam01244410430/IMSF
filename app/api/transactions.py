@@ -28,6 +28,7 @@ from app.auth import (Identity, require_auth,
                       require_household_member_403)
 from app.currencies import SUPPORTED_CURRENCIES
 from app.db import get_engine
+from app.numeric_validation import fits_numeric_10_2
 
 router = APIRouter(prefix="/api/v2/transactions", tags=["transactions"])
 # The summary lives at /api/v2/spending/summary (design §5.1), not
@@ -97,6 +98,14 @@ class TransactionPatch(BaseModel):
     occurred_at: datetime | None = None
 
 
+def _validate_amount(amount: Decimal) -> None:
+    if not fits_numeric_10_2(amount):
+        raise HTTPException(
+            status_code=422,
+            detail="amount must be finite, have at most 2 decimal places"
+                   " and fit Numeric(10, 2)")
+
+
 def _validate_enums(body_type: str | None, currency: str | None,
                     category: str | None) -> None:
     if body_type is not None and body_type not in TYPES:
@@ -153,6 +162,7 @@ def create_transaction(body: TransactionCreate,
                        ident: Identity = Depends(require_auth)):
     require_household_member_403(body.household_id, ident)
     _validate_enums(body.type, body.currency, body.category)
+    _validate_amount(body.amount)
     engine = get_engine()
     with engine.begin() as conn:
         row = conn.execute(
@@ -200,6 +210,7 @@ def patch_transaction(transaction_id: uuid.UUID,
         sets: list[str] = []
         params: dict = {"tid": transaction_id}
         if "amount" in fields and body.amount is not None:
+            _validate_amount(body.amount)
             sets.append("amount=:amount")
             params["amount"] = body.amount
         if "category" in fields and body.category is not None:
