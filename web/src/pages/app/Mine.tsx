@@ -92,6 +92,7 @@ export function MinePage() {
   const [activeInvites, setActiveInvites] = useState<HouseholdInviteMetadata[]>([])
   const [sharingError, setSharingError] = useState<keyof Dict | null>(null)
   const [sharingLoaded, setSharingLoaded] = useState(false)
+  const [sharingReloadIndex, setSharingReloadIndex] = useState(0)
   const [removingMemberId, setRemovingMemberId] = useState<string | null>(null)
   const [memberActionError, setMemberActionError] = useState<keyof Dict | null>(null)
   const [revokingInviteId, setRevokingInviteId] = useState<string | null>(null)
@@ -295,6 +296,12 @@ export function MinePage() {
       setSharingLoaded(false)
       setMembers([])
       setActiveInvites([])
+      // If the user explicitly selected the replacement household while the
+      // DELETE was in flight, that household's sharing fetch may already have
+      // completed. Force one post-DELETE reload instead of leaving it stale.
+      if (selectedAfterRequest !== leavingHouseholdId) {
+        setSharingReloadIndex((index) => index + 1)
+      }
     } catch {
       setMemberActionError(isSelfLeave ? 'mine.leaveHouseholdFailed' : 'mine.removeMemberFailed')
     } finally {
@@ -333,7 +340,7 @@ export function MinePage() {
     return () => {
       cancelled = true
     }
-  }, [currentHouseholdId, currentHouseholdOwner])
+  }, [currentHouseholdId, currentHouseholdOwner, sharingReloadIndex])
 
   return (
     <div className="page">

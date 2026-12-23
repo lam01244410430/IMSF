@@ -455,6 +455,7 @@ describe('MinePage household invitations', () => {
     initialHouseholds?: typeof HOUSEHOLD[]
     activeInvites?: unknown[]
     members?: unknown[]
+    deleteMemberResponse?: () => Promise<Response>
   }) {
     const invite = {
       id: 'invite-1',
@@ -476,7 +477,7 @@ describe('MinePage household invitations', () => {
       }
       if (url.startsWith(`/api/v2/households/${HOUSEHOLD.id}/members/`)
         || url.startsWith(`/api/v2/households/${SECOND_HOUSEHOLD.id}/members/`)) {
-        return Promise.resolve(new Response(null, { status: 204 }))
+        return options?.deleteMemberResponse?.() ?? Promise.resolve(new Response(null, { status: 204 }))
       }
       if (url === '/api/v2/households/join') {
         return Promise.resolve(options?.joinResponse?.() ?? jsonResponse({ detail: 'invalid' }, 404))
@@ -602,6 +603,47 @@ describe('MinePage household invitations', () => {
         && (init as RequestInit | undefined)?.method === 'DELETE',
     )
     expect(call).toBeDefined()
+  })
+
+
+  it('refreshes sharing data when the replacement household was selected during the leave request', async () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId(SECOND_HOUSEHOLD.id)
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    let resolveDelete: ((response: Response) => void) | undefined
+    const { fetchMock } = stubHouseholdApi({
+      initialHouseholds: [SECOND_HOUSEHOLD, HOUSEHOLD],
+      members: [
+        { ...OWNER_MEMBER, is_self: false },
+        { ...MEMBER_USER, is_self: true },
+      ],
+      deleteMemberResponse: () => new Promise<Response>((resolve) => {
+        resolveDelete = resolve
+      }),
+    })
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '退出' }))
+    await waitFor(() => expect(resolveDelete).toBeDefined())
+    fireEvent.change(screen.getByLabelText('切换家庭账本'), {
+      target: { value: HOUSEHOLD.id },
+    })
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.filter(([url, init]) =>
+        url === `/api/v2/households/${HOUSEHOLD.id}/members`
+          && (init as RequestInit | undefined)?.method !== 'DELETE',
+      )).toHaveLength(1)
+    })
+
+    resolveDelete?.(new Response(null, { status: 204 }))
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.filter(([url, init]) =>
+        url === `/api/v2/households/${HOUSEHOLD.id}/members`
+          && (init as RequestInit | undefined)?.method !== 'DELETE',
+      )).toHaveLength(2)
+    })
+    expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(HOUSEHOLD.id)
   })
 
   it('leaving the last household clears the stored selection', async () => {
