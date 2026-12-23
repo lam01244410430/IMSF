@@ -137,19 +137,23 @@ Around that core, IMSF provides:
   4+4+4), mobile 1 column, quick actions a 2×2 grid. Hero image:
   `web/public/dashboard-hero.png` — the 1280 light screenshot from
   the Phase B verification session (milk row visible, chip 还剩 2 天).
-- **First-household onboarding:** a web account with no household sees a
-  create-household form inside the app shell instead of permanent empty
+- **First-household onboarding:** a web account with no household sees real
+  create-or-join choices inside the app shell instead of permanent empty
   pages. Creation uses the real POST /households API, stores the created
   household selection, trims the name server-side, and rejects blank or
-  over-100-character names with 422. Accounts that already have a stored
+  over-100-character names with 422; joining uses the same single-use invite
+  API as 我的, so an invitee does not need a placeholder household first.
+  Accounts that already have a stored
   household render optimistically while the shell verifies membership.
   Accounts with multiple households can switch the active ledger from the web
   我的 page; the shell chrome, notification bell and household-scoped hooks
   follow that explicit selection, including its currency and timezone. Owners
   can generate single-use household invitation codes and other signed-in
-  accounts can join from the same page; only the SHA-256 hash is stored.
-  Owners can revoke unused invitations and remove non-owner members; because
-  membership is checked live, removed access ends immediately.
+  accounts can join from the same page; the Mini Program 我的 page exposes the
+  same join, invite, member-list, revocation and member-removal flows. Only
+  the SHA-256 hash is stored. Owners can revoke unused invitations and remove
+  non-owner members; because membership is checked live, removed access ends
+  immediately.
 - **Admin dashboard (Dashboard Phase C, 2026-11-22):** `/admin/*` is
   a separate area from the family app, with its own shell
   (`AdminShell` — the user `AppShell` sidebar is unchanged) and a

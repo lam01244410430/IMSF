@@ -2,11 +2,13 @@
  * First-household onboarding for web accounts. The Mini Program already
  * has the same escape hatch; without it an email user who skips the
  * optional household name at registration reaches only empty app pages.
+ * Creation and invitation-joining are both first-class here.
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createHousehold, type Household } from '../lib/api'
 import { isLoggedIn, selectStoredHousehold } from '../lib/auth'
 import { useLanguage, type Dict } from '../lib/i18n'
+import { HouseholdJoinForm } from './HouseholdJoinForm'
 
 export function HouseholdOnboarding({
   onCreated,
@@ -86,6 +88,9 @@ export function HouseholdOnboarding({
           {loading ? t['household.creating'] : t['household.createSubmit']}
         </button>
       </form>
+      <div className="household-onboarding-join">
+        <HouseholdJoinForm onJoined={onCreated} />
+      </div>
     </section>
   )
 }

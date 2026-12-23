@@ -1,7 +1,7 @@
 /**
  * CreateHouseholdCard — onboarding cho tài khoản WeChat chưa có household.
- * Backend đã hỗ trợ POST /households; không có flow nào khác để tài khoản
- * Mini Program mới rời trạng thái mọi tab đều trống.
+ * Backend đã hỗ trợ POST /households. Tài khoản được mời có thể dùng
+ * HouseholdSharingCard thay vì tạo household mới.
  */
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'

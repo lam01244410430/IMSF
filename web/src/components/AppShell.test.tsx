@@ -383,7 +383,7 @@ describe('AppShell first-household onboarding', () => {
     renderShell(['/app/dashboard'])
 
     expect(
-      await screen.findByRole('heading', { name: '创建家庭账本' }),
+      await screen.findByRole('heading', { name: '创建或加入家庭账本' }),
     ).toBeTruthy()
     fireEvent.change(screen.getByLabelText('家庭账本名称'), {
       target: { value: '  我们家  ' },
@@ -393,7 +393,7 @@ describe('AppShell first-household onboarding', () => {
     fireEvent.click(submit)
 
     await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: '创建家庭账本' })).toBeNull()
+      expect(screen.queryByRole('heading', { name: '创建或加入家庭账本' })).toBeNull()
     })
     expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(HOUSEHOLD.id)
     expect(window.localStorage.getItem(STORAGE_KEYS.householdName)).toBe('我们家')
@@ -402,6 +402,49 @@ describe('AppShell first-household onboarding', () => {
     expect(posts).toHaveLength(1)
     const post = posts[0]
     expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ name: '我们家' })
+  })
+
+  it('offers joining in the zero-household gate and unlocks the app after a valid invite', async () => {
+    const joined = {
+      ...HOUSEHOLD,
+      id: '22222222-2222-3333-4444-555555555555',
+      name: '娘家',
+      role: 'member',
+    }
+    setTokens('access-1', 'refresh-1')
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/v2/households/join' && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse(joined))
+      }
+      if (url === '/api/v2/households') {
+        return Promise.resolve(jsonResponse([]))
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderShell(['/app/dashboard'])
+    expect(
+      await screen.findByRole('heading', { name: '创建或加入家庭账本' }),
+    ).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('加入家庭账本'), {
+      target: { value: '  abcdef1234567890abcdef12  ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加入' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: '创建或加入家庭账本' })).toBeNull()
+    })
+    expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(joined.id)
+    expect(window.localStorage.getItem(STORAGE_KEYS.householdName)).toBe('娘家')
+    expect(document.querySelector('.app-sidebar-footer')?.textContent).toBe('家庭 娘家')
+    const posts = fetchMock.mock.calls.filter(([url, init]) =>
+      String(url) === '/api/v2/households/join' && (init as RequestInit | undefined)?.method === 'POST')
+    expect(posts).toHaveLength(1)
+    expect(JSON.parse(String((posts[0][1] as RequestInit).body))).toEqual({
+      code: 'abcdef1234567890abcdef12',
+    })
   })
 
   it('blank input stays local and does not POST', async () => {
@@ -415,7 +458,7 @@ describe('AppShell first-household onboarding', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     renderShell(['/app/dashboard'])
-    expect(await screen.findByRole('heading', { name: '创建家庭账本' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '创建或加入家庭账本' })).toBeTruthy()
     fireEvent.change(screen.getByLabelText('家庭账本名称'), { target: { value: '   ' } })
     fireEvent.click(screen.getByRole('button', { name: '创建家庭账本' }))
 
@@ -444,7 +487,7 @@ describe('AppShell first-household onboarding', () => {
     await waitFor(() => {
       expect(screen.queryByRole('alert')).toBeNull()
     })
-    expect(screen.queryByRole('heading', { name: '创建家庭账本' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '创建或加入家庭账本' })).toBeNull()
     expect(
       fetchMock.mock.calls.filter(([url]) => String(url) === '/api/v2/households').length,
     ).toBeGreaterThanOrEqual(2)
