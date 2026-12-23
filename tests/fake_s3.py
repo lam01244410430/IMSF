@@ -16,6 +16,10 @@ class FakeS3Client:
     def put_object(self, *, Bucket, Key, Body, ContentType):
         self.objects[(Bucket, Key)] = (bytes(Body), ContentType)
 
+    def delete_object(self, *, Bucket, Key):
+        self.objects.pop((Bucket, Key), None)
+        return {}
+
     def head_object(self, *, Bucket, Key):
         if (Bucket, Key) not in self.objects:
             self._not_found("HeadObject")

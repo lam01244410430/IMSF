@@ -71,6 +71,14 @@ def put_object_image(key: str, content: bytes, content_type: str) -> None:
             f"cannot store receipt image object {key}: {exc}") from exc
 
 
+def delete_object_image(key: str) -> None:
+    try:
+        _s3_client().delete_object(Bucket=os.environ["S3_BUCKET"], Key=key)
+    except (BotoCoreError, ClientError) as exc:
+        raise ReceiptImageStoreError(
+            f"cannot delete receipt image object {key}: {exc}") from exc
+
+
 def object_image_exists(key: str) -> bool:
     try:
         _s3_client().head_object(Bucket=os.environ["S3_BUCKET"], Key=key)
