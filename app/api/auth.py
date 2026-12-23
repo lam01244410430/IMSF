@@ -30,7 +30,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.auth import jwt_secret, mint_access_token, mint_refresh_token
 from app.db import get_engine
@@ -300,36 +300,43 @@ def email_register(body: EmailRegisterIn, request: Request):
     name = (body.name or "").strip() or email.split("@")[0]
     household_name = (body.household_name or "").strip()
     engine = get_engine()
-    with engine.begin() as conn:
-        existing = conn.execute(
-            text("SELECT id FROM users WHERE email = :e"), {"e": email},
-        ).first()
-        if existing:
-            raise HTTPException(status_code=409,
-                                detail="Email already registered")
-        user_id = conn.execute(
-            text("INSERT INTO users (email, password_hash, name)"
-                 " VALUES (:e, :h, :n) RETURNING id"),
-            {"e": email, "h": hash_password(body.password), "n": name},
-        ).scalar_one()
-        households = []
-        if household_name:
-            # Same two-INSERT pattern as POST /api/v2/households
-            # (create_household), inlined here because register has no
-            # authenticated identity yet and cannot call that endpoint.
-            hid = conn.execute(
-                text("INSERT INTO households (name, default_currency,"
-                     " timezone, locale)"
-                     " VALUES (:n, 'CNY', 'Asia/Shanghai', 'zh-CN')"
-                     " RETURNING id"),
-                {"n": household_name},
+    try:
+        with engine.begin() as conn:
+            existing = conn.execute(
+                text("SELECT id FROM users WHERE email = :e"), {"e": email},
+            ).first()
+            if existing:
+                raise HTTPException(status_code=409,
+                                    detail="Email already registered")
+            user_id = conn.execute(
+                text("INSERT INTO users (email, password_hash, name)"
+                     " VALUES (:e, :h, :n) RETURNING id"),
+                {"e": email, "h": hash_password(body.password), "n": name},
             ).scalar_one()
-            conn.execute(
-                text("INSERT INTO household_members (user_id, household_id,"
-                     " role) VALUES (:u, :h, 'owner')"),
-                {"u": user_id, "h": hid},
-            )
-            households = [{"id": str(hid), "name": household_name}]
+            households = []
+            if household_name:
+                # Same two-INSERT pattern as POST /api/v2/households
+                # (create_household), inlined here because register has no
+                # authenticated identity yet and cannot call that endpoint.
+                hid = conn.execute(
+                    text("INSERT INTO households (name, default_currency,"
+                         " timezone, locale)"
+                         " VALUES (:n, 'CNY', 'Asia/Shanghai', 'zh-CN')"
+                         " RETURNING id"),
+                    {"n": household_name},
+                ).scalar_one()
+                conn.execute(
+                    text("INSERT INTO household_members (user_id, household_id,"
+                         " role) VALUES (:u, :h, 'owner')"),
+                    {"u": user_id, "h": hid},
+                )
+                households = [{"id": str(hid), "name": household_name}]
+    except IntegrityError as exc:
+        constraint = getattr(getattr(exc, "orig", None), "diag", None)
+        if getattr(constraint, "constraint_name", None) != "uq_users_email":
+            raise
+        raise HTTPException(status_code=409,
+                            detail="Email already registered") from exc
     return _auth_response(
         user_id, {"id": str(user_id), "email": email, "name": name},
         households)

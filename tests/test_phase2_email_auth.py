@@ -17,6 +17,8 @@ expiring).
 """
 
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 
@@ -213,6 +215,33 @@ def test_register_duplicate_409(db_engine):
     # Case-variant of the same address is the same duplicate.
     r = register("DUP@example.com")
     assert r.status_code == 409
+
+
+def test_register_concurrent_duplicate_gets_409_not_500(db_engine, monkeypatch):
+    """Both requests pass the pre-check; the unique constraint decides the race."""
+    import app.api.auth as auth_api
+
+    barrier = threading.Barrier(2)
+
+    def synchronized_hash(_password):
+        barrier.wait(timeout=5)
+        return "test-hash"
+
+    monkeypatch.setattr(auth_api, "hash_password", synchronized_hash)
+
+    def submit():
+        local_client = TestClient(app)
+        return local_client.post(
+            "/api/v2/auth/email/register",
+            json={"email": "race@example.com", "password": "Password123"},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: submit(), range(2)))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    conflict = next(response for response in responses if response.status_code == 409)
+    assert conflict.json()["detail"] == "Email already registered"
+    assert get_user_row("race@example.com") is not None
 
 
 def test_register_422_bad_email(db_engine):
