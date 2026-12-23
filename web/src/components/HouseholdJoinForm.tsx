@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { joinHousehold, type Household } from '../lib/api'
-import { ApiError, isLoggedIn, selectStoredHousehold } from '../lib/auth'
+import { ApiError, decodeJwtSub, getAccessToken, isLoggedIn, selectStoredHousehold } from '../lib/auth'
 import { useLanguage, type Dict } from '../lib/i18n'
 
 export function HouseholdJoinForm({
@@ -36,12 +36,13 @@ export function HouseholdJoinForm({
 
     joiningHouseholdRef.current = true
     setJoiningHousehold(true)
+    const startingUserId = decodeJwtSub(getAccessToken())
     try {
       const joined = await joinHousehold(code)
-      // Logout cannot cancel an already accepted POST, but it must cancel
-      // the client-side effects: restoring household selection after logout
-      // would undo part of logout.
-      if (!mountedRef.current || !isLoggedIn()) return
+      // Logout/account-switch cannot cancel an already accepted POST, but it
+      // must cancel the client-side effects: restoring household selection
+      // after either one would attach the old account's household here.
+      if (!mountedRef.current || !isLoggedIn() || decodeJwtSub(getAccessToken()) !== startingUserId) return
       selectStoredHousehold(joined)
       setJoinCode('')
       setJoinNotice({ kind: 'success', key: 'mine.joinSuccess' })
