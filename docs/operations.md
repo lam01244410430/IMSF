@@ -145,9 +145,12 @@ same secret variables; never print or commit those values.
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: strict-origin-when-cross-origin`, and a restrictive
   `Permissions-Policy` for browser features the app does not use. Vercel
-  already emits HSTS on the HTTPS production hostname. A full CSP is still
-  deferred because the pre-paint theme script is inline; do not add one
-  blindly without moving or hashing that script.
+  already emits HSTS on the HTTPS production hostname. The production CSP
+  locks scripts to `'self'` plus the exact SHA-256 hash of the pre-paint
+  theme script in `web/index.html` (no `'unsafe-inline'` in `script-src`);
+  if that inline script changes, update the hash in the same change or
+  the browser will block first paint theming; the web regression test
+  verifies that the configured hash matches the script.
 
 ## Dark mode + header (Dashboard Phase A, 2026-11-22)
 
