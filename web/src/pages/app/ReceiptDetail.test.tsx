@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ReceiptDetailPage } from './ReceiptDetail'
+import { nextReceiptPollDelay, ReceiptDetailPage } from './ReceiptDetail'
 import type { ReceiptDetail as ReceiptDetailType, ReceiptLine } from '../../lib/api'
 import { LanguageProvider } from '../../lib/LanguageProvider'
 
@@ -69,6 +69,15 @@ function renderPage() {
     </LanguageProvider>,
   )
 }
+
+describe('receipt polling backoff', () => {
+  it('increases unchanged-status polls toward a ten-second ceiling', () => {
+    expect(nextReceiptPollDelay(2000)).toBe(3000)
+    expect(nextReceiptPollDelay(3000)).toBe(4500)
+    expect(nextReceiptPollDelay(9000)).toBe(10000)
+    expect(nextReceiptPollDelay(10000)).toBe(10000)
+  })
+})
 
 describe('ReceiptDetailPage review editing', () => {
   let fetchMock: ReturnType<typeof vi.fn>

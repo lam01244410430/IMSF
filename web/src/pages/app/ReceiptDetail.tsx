@@ -73,6 +73,13 @@ function toDraft(line: ReceiptDetail['lines'][number]): LineDraft {
   }
 }
 
+const INITIAL_RECEIPT_POLL_DELAY_MS = 2000
+const MAX_RECEIPT_POLL_DELAY_MS = 10000
+
+export function nextReceiptPollDelay(currentDelay: number): number {
+  return Math.min(MAX_RECEIPT_POLL_DELAY_MS, Math.round(currentDelay * 1.5))
+}
+
 let addedLineCounter = 0
 
 function emptyDraft(): LineDraft {
@@ -133,22 +140,42 @@ export function ReceiptDetailPage() {
     if (!detail) return
     if (detail.status !== 'pending' && detail.status !== 'processing') return
     const currentStatus = detail.status
-    const timer = window.setInterval(() => {
-      getReceipt(detail.id)
-        .then((fresh) => {
-          if (fresh.status === currentStatus) return
-          setDetail(fresh)
-          if (fresh.status !== 'pending' && fresh.status !== 'processing') {
-            setDrafts(fresh.lines.map(toDraft))
-            setConfirmed(null)
-          }
-        })
-        .catch(() => {
-          // A transient network error must not replace the receipt with a
-          // page-level error while recognition is still in progress.
-        })
-    }, 2000)
-    return () => window.clearInterval(timer)
+    let cancelled = false
+    let timer: number | undefined
+    let delay = INITIAL_RECEIPT_POLL_DELAY_MS
+
+    const schedulePoll = () => {
+      timer = window.setTimeout(() => {
+        getReceipt(detail.id)
+          .then((fresh) => {
+            if (cancelled) return
+            if (fresh.status !== currentStatus) {
+              setDetail(fresh)
+              if (fresh.status !== 'pending' && fresh.status !== 'processing') {
+                setDrafts(fresh.lines.map(toDraft))
+                setConfirmed(null)
+              }
+              return
+            }
+            delay = nextReceiptPollDelay(delay)
+            schedulePoll()
+          })
+          .catch(() => {
+            // A transient network error must not replace the receipt with a
+            // page-level error while recognition is still in progress.
+            if (!cancelled) {
+              delay = nextReceiptPollDelay(delay)
+              schedulePoll()
+            }
+          })
+      }, delay)
+    }
+
+    schedulePoll()
+    return () => {
+      cancelled = true
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
   }, [detail])
 
   const updateDraft = (index: number, patch: Partial<LineDraft>) => {
