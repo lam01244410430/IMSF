@@ -298,6 +298,36 @@ def test_confirm_explicit_zero_total_is_not_replaced_by_line_sum(
     assert transaction_count == 0
 
 
+def test_confirm_missing_total_rejects_unstorable_line_sum(
+        db_engine, monkeypatch):
+    import worker.main as worker_main
+
+    monkeypatch.setenv("OCR_PROVIDER", "mock")
+    parsed = load_fixture("step3_a_yonghui")
+    parsed["total_amount"] = None
+    monkeypatch.setattr(worker_main, "parse_receipt_text",
+                        lambda *a, **k: json.loads(json.dumps(parsed)))
+    hid = mk_household()
+    rid = upload_image(hid, "step3_a_yonghui.png")
+    assert worker_main.process_job(pop_job()) == "needs_review"
+    detail = get_detail(rid)
+    body = _confirm_body_from_detail(detail)
+    # Each line fits Numeric(10, 2), but their approved sum does not.
+    body["lines"][0]["price"] = 99999999.99
+    body["lines"][1]["price"] = 99999999.99
+    original_prices = [ln["price"] for ln in detail["lines"]]
+
+    r = client.post(f"/api/v2/receipts/{rid}/confirm", json=body,
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 422, r.text
+    assert "machine total is missing" in r.json()["detail"]
+    after = get_detail(rid)
+    assert after["status"] == "needs_review"
+    assert after["total_amount"] == 0.0
+    assert after["total_amount_present"] is False
+    assert [ln["price"] for ln in after["lines"]] == original_prices
+
+
 def test_worker_mismatch_needs_review(db_engine, monkeypatch):
     rid, status = run_receipt(monkeypatch, "step3_e_mismatch")
     assert status == "needs_review"
