@@ -836,6 +836,20 @@ def confirm_receipt(receipt_id: uuid.UUID,
                 "canonical_id": canonical_id,
             })
 
+        # A missing machine total is approved from the sum of the corrected
+        # lines. Convert through integer cents: every line was already
+        # validated to exactly the receipt scale, while repeated Decimal
+        # addition uses the finite-precision active decimal context.
+        corrected_total_cents = sum(
+            int(item["line"].price * 100) for item in prepared)
+        corrected_total = Decimal(corrected_total_cents) / Decimal(100)
+        if (row[6] <= 0 and corrected_total > 0 and not row[15]
+                and not fits_numeric_10_2(corrected_total)):
+            raise HTTPException(
+                status_code=422,
+                detail="corrected line prices must sum to a value fitting"
+                       " Numeric(10, 2) when the machine total is missing")
+
         # Omitted existing lines are user-deleted lines: the client submits
         # the full corrected set after its 删除此行/undo editing.
         submitted_ids = {cl.line_id for cl in body.lines if cl.line_id is not None}
