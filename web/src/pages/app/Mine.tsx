@@ -6,7 +6,7 @@
  * button. Links to the receipts list and to equipment maintenance
  * (which has no sidebar item).
  */
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { Link, useNavigate } from 'react-router'
 import {
@@ -15,6 +15,7 @@ import {
   getStoredUserEmail,
   getStoredUserName,
   logout,
+  updateProfileName,
 } from '../../lib/auth'
 import type { Dict } from '../../lib/i18n'
 import { getAdminMe } from '../../lib/admin'
@@ -52,6 +53,15 @@ export function MinePage() {
     key: keyof Dict
   } | null>(null)
   const [changingPassword, setChangingPassword] = useState(false)
+  const [savedDisplayName, setSavedDisplayName] = useState(displayName)
+  const [profileName, setProfileName] = useState(displayName ?? '')
+  const [profileError, setProfileError] = useState<keyof Dict | null>(null)
+  const [profileNotice, setProfileNotice] = useState<{
+    kind: 'success' | 'error'
+    key: keyof Dict
+  } | null>(null)
+  const [savingProfile, setSavingProfile] = useState(false)
+  const savingProfileRef = useRef(false)
 
   useEffect(() => {
     let cancelled = false
@@ -80,6 +90,30 @@ export function MinePage() {
   const handleLogout = () => {
     logout()
     navigate('/login', { replace: true })
+  }
+
+  async function handleProfileSave(event: FormEvent) {
+    event.preventDefault()
+    if (savingProfile || savingProfileRef.current) return
+    const trimmed = profileName.trim()
+    setProfileError(trimmed ? null : 'mine.nameRequired')
+    setProfileNotice(null)
+    if (!trimmed) return
+
+    savingProfileRef.current = true
+    setSavingProfile(true)
+    try {
+      const user = await updateProfileName(trimmed)
+      const nextName = user.name?.trim() || trimmed
+      setSavedDisplayName(nextName)
+      setProfileName(nextName)
+      setProfileNotice({ kind: 'success', key: 'mine.changeNameSuccess' })
+    } catch {
+      setProfileNotice({ kind: 'error', key: 'mine.changeNameFailed' })
+    } finally {
+      savingProfileRef.current = false
+      setSavingProfile(false)
+    }
   }
 
   async function handlePasswordChange(event: FormEvent) {
@@ -126,16 +160,47 @@ export function MinePage() {
         <dl className="mine-list">
           <div>
             <dt>用户</dt>
-            <dd>{displayName ?? '—'}</dd>
+            <dd>{savedDisplayName ?? '—'}</dd>
           </div>
           <div>
             <dt>邮箱</dt>
             <dd>{email ?? '—'}</dd>
           </div>
         </dl>
-        <p className="page-note">
-          显示名称来自上次登录或注册时保存的信息；后端尚未提供昵称字段。
-        </p>
+        <form className="auth-form mine-profile-form" aria-label={t['mine.editName']} onSubmit={handleProfileSave} noValidate>
+          <div className="auth-field">
+            <label htmlFor="mine-display-name">{t['mine.displayName']}</label>
+            <input
+              id="mine-display-name"
+              type="text"
+              autoComplete="name"
+              maxLength={100}
+              value={profileName}
+              aria-invalid={profileError !== null}
+              aria-describedby={profileError ? 'mine-display-name-error' : undefined}
+              disabled={savingProfile}
+              onChange={(event) => {
+                setProfileName(event.target.value)
+              }}
+            />
+            {profileError ? (
+              <p id="mine-display-name-error" className="field-error">
+                {t[profileError]}
+              </p>
+            ) : null}
+          </div>
+          {profileNotice ? (
+            <div
+              className={`notice ${profileNotice.kind === 'success' ? 'notice-success' : 'notice-error'}`}
+              role={profileNotice.kind === 'success' ? 'status' : 'alert'}
+            >
+              {t[profileNotice.key]}
+            </div>
+          ) : null}
+          <button type="submit" className="btn btn-primary" disabled={savingProfile}>
+            {savingProfile ? t['mine.savingName'] : t['mine.saveName']}
+          </button>
+        </form>
       </section>
       <section className="mine-section" aria-label={t['mine.changePassword']}>
         <h2>{t['mine.changePassword']}</h2>

@@ -15,6 +15,7 @@ import {
   resetAuthState,
   setStoredHouseholdId,
   setTokens,
+  updateProfileName,
 } from './auth'
 
 function base64Url(obj: unknown): string {
@@ -209,6 +210,20 @@ describe('auth client', () => {
     expect(sent.household_name).toBe('我家')
     expect(getStoredHouseholdId()).toBe('h1')
     expect(getStoredHouseholdName()).toBe('我家')
+  })
+
+  it('updateProfileName PATCHes the profile and stores the canonical name', async () => {
+    setTokens(fakeJwt(Math.floor(Date.now() / 1000) + 600), 'refresh-1')
+    fetchMock().mockResolvedValueOnce(
+      jsonResponse(200, { id: 'u1', email: 'lam@example.com', name: 'New Name' }),
+    )
+    const user = await updateProfileName('  New Name  ')
+    expect(user.name).toBe('New Name')
+    expect(getStoredUserName()).toBe('New Name')
+    const [url, init] = fetchMock().mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/v2/auth/profile')
+    expect(init.method).toBe('PATCH')
+    expect(init.body).toBe(JSON.stringify({ name: '  New Name  ' }))
   })
 
   it('registerWithEmail without a household name sends null and stores no household (Phase 5)', async () => {

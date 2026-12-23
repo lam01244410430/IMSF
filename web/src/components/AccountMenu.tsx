@@ -30,6 +30,7 @@ import {
   getStoredUserEmail,
   getStoredUserName,
   isLoggedIn,
+  USER_PROFILE_UPDATED_EVENT,
   logout,
 } from '../lib/auth'
 import { useLanguage } from '../lib/i18n'
@@ -79,6 +80,7 @@ export function AccountMenu() {
   const displayName = getDisplayName() ?? (loggedIn ? '用户' : '未登录')
   const email = getStoredUserEmail()
   const [open, setOpen] = useState(false)
+  const [, setProfileVersion] = useState(0)
   const [activeIndex, setActiveIndex] = useState(0)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const itemRefs = useRef<Array<HTMLAnchorElement | HTMLButtonElement | null>>(
@@ -107,6 +109,14 @@ export function AccountMenu() {
     logout()
     navigate('/')
   }
+
+  useEffect(() => {
+    const onProfileUpdated = () => {
+      setProfileVersion((version) => version + 1)
+    }
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, onProfileUpdated)
+    return () => window.removeEventListener(USER_PROFILE_UPDATED_EVENT, onProfileUpdated)
+  }, [])
 
   // Keyboard-open moves focus to the first item; mouse-open leaves
   // focus on the trigger.

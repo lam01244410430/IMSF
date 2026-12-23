@@ -9,6 +9,7 @@ import {
   setStoredHouseholdName,
   setStoredUserName,
   setTokens,
+  USER_PROFILE_UPDATED_EVENT,
 } from '../lib/auth'
 
 function renderShell(initialEntries: string[] = ['/app/upload']) {
@@ -121,6 +122,16 @@ describe('AppShell topbar display name (Phase 4)', () => {
     expect(labels).toContain('应用导航')
     expect(labels).toContain('记账导航')
     expect(labels).toContain('生活导航')
+  })
+
+  it('updates the displayed name when the profile-updated event fires', () => {
+    setTokens('access-1', 'refresh-1')
+    setStoredUserName('Old Name')
+    renderShell()
+    expect(topbarUserText()).toBe('Old Name')
+    setStoredUserName('New Name')
+    fireEvent(window, new Event(USER_PROFILE_UPDATED_EVENT))
+    expect(topbarUserText()).toBe('New Name')
   })
 
   it('never shows a UUID from the JWT', () => {

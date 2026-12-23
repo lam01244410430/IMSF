@@ -214,12 +214,12 @@ class RefreshIn(BaseModel):
 class EmailRegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=100)
     household_name: str | None = Field(default=None, max_length=100)
 
-    @field_validator("household_name", mode="before")
+    @field_validator("name", "household_name", mode="before")
     @classmethod
-    def strip_household_name(cls, value: object) -> object:
+    def strip_optional_names(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
 
 
@@ -231,6 +231,15 @@ class EmailLoginIn(BaseModel):
 class EmailChangePasswordIn(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
+
+
+class ProfileUpdateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def strip_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 @router.post("/wechat")
@@ -478,3 +487,31 @@ def email_change_password(
     return _auth_response(
         ident.user_id, {"id": str(ident.user_id), "email": email, "name": name},
         households, auth_version)
+
+
+@router.patch("/profile")
+def update_profile(
+    body: ProfileUpdateIn,
+    ident: Identity = Depends(require_auth),
+):
+    """Update the authenticated user's display name.
+
+    This is deliberately not an email-only endpoint: WeChat users have the
+    same ``users.name`` column. The eval service token cannot rename its
+    synthetic service user. Name changes do not rotate ``auth_version``
+    because they do not affect credential validity.
+    """
+    if ident.via_service_token:
+        raise HTTPException(status_code=403,
+                            detail="Service token cannot update a profile")
+    engine = get_engine()
+    with engine.begin() as conn:
+        row = conn.execute(
+            text("UPDATE users SET name = :name WHERE id = :id"
+                 " AND disabled_at IS NULL RETURNING email, name"),
+            {"name": body.name, "id": ident.user_id},
+        ).first()
+    if row is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    email, name = row
+    return {"id": str(ident.user_id), "email": email, "name": name}

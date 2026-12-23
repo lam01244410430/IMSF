@@ -28,10 +28,9 @@ export const STORAGE_KEYS = {
   householdName: 'imsf2.household_name',
   /** Email returned by the login/register response (for the 我的 page). */
   email: 'imsf2.user_email',
-  /** Display name for the landing header (name, else the email
-   *  local part -- never a full email address). The backend has no
-   *  display-name endpoint yet (FE-04 caveat), so the name from the
-   *  last login/register response is kept locally. */
+  /** Display-name cache for shell chrome (never a full email address).
+   *  PATCH /auth/profile owns the canonical value; this key mirrors the
+   *  latest login/register/profile response in this browser. */
   userName: 'imsf2.user_name',
 } as const
 
@@ -62,6 +61,8 @@ export class AuthExpiredError extends Error {
     this.name = 'AuthExpiredError'
   }
 }
+
+export const USER_PROFILE_UPDATED_EVENT = 'imsf:user-profile-updated'
 
 export class ApiError extends Error {
   status: number
@@ -391,4 +392,19 @@ export async function changeEmailPassword(
   const data = (await res.json()) as AuthResponse
   storeAuthResponse(data)
   return data
+}
+
+/** Update the authenticated user's display name. The backend owns the
+ *  canonical value; local storage is only a cache for shell chrome. */
+export async function updateProfileName(name: string): Promise<AuthUser> {
+  const res = await apiFetch('/api/v2/auth/profile', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+  if (!res.ok) throw await parseError(res)
+  const user = (await res.json()) as AuthUser
+  storeUserName(user)
+  window.dispatchEvent(new Event(USER_PROFILE_UPDATED_EVENT))
+  return user
 }
