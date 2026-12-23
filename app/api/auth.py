@@ -310,7 +310,10 @@ def refresh(body: RefreshIn):
         raise HTTPException(status_code=401, detail="Not a refresh token")
     import uuid
 
-    user_id = uuid.UUID(payload["sub"])
+    try:
+        user_id = uuid.UUID(payload["sub"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
     # Phase C: refresh checks disabled (403) + version (401) when the
     # user row exists. A missing row keeps the pre-Phase-C behaviour
     # (mint anyway): there is no user-deletion path in v1, so a row can
