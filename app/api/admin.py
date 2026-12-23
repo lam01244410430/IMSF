@@ -21,6 +21,7 @@ import subprocess
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -33,6 +34,7 @@ from app.auth import Identity, get_admin_user_ids, require_admin
 from app.db import (QUEUE_KEY, RECEIPT_WORKER_HEARTBEAT_KEY, get_engine,
                     get_redis)
 from app.rag import EMBEDDING_MODEL
+from app.numeric_validation import fits_numeric_10_2
 
 log = logging.getLogger("imsf-admin")
 
@@ -53,6 +55,63 @@ RECIPE_CREATEABLE = ("description", "source_url", "category", "language",
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 VERCEL_WEB_URL = "https://imsf-web.vercel.app"
 VERCEL_API_URL = "https://imsf-api.vercel.app"
+POSTGRES_INTEGER_MIN = -2147483648
+POSTGRES_INTEGER_MAX = 2147483647
+
+
+def _validate_recipe_text_lengths(title: str | None) -> None:
+    if title is not None and len(title) > 200:
+        raise HTTPException(status_code=400,
+                            detail="title must be at most 200 characters")
+
+
+def _validate_cook_time(value) -> None:
+    if value is not None and (
+            isinstance(value, bool)
+            or not isinstance(value, int)):
+        raise HTTPException(status_code=400,
+                            detail="cook_time must be an integer")
+    if value is not None and not (
+            POSTGRES_INTEGER_MIN <= value <= POSTGRES_INTEGER_MAX):
+        raise HTTPException(status_code=400,
+                            detail="cook_time must fit PostgreSQL integer")
+
+
+def _validate_ingredients(ingredients: list) -> None:
+    for ing in ingredients:
+        if not isinstance(ing, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="each ingredient must be an object")
+        raw = ing.get("raw_name") or ing.get("name")
+        if not isinstance(raw, str) or not raw.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="each ingredient needs a name")
+        amount = ing.get("amount")
+        if amount is not None:
+            if isinstance(amount, bool) or not isinstance(amount, (int, float, str)):
+                raise HTTPException(
+                    status_code=400,
+                    detail="ingredient amount must fit Numeric(10, 2)")
+            try:
+                numeric_amount = Decimal(str(amount))
+            except (InvalidOperation, ValueError):
+                raise HTTPException(
+                    status_code=400,
+                    detail="ingredient amount must fit Numeric(10, 2)") from None
+            if not fits_numeric_10_2(numeric_amount):
+                raise HTTPException(
+                    status_code=400,
+                    detail="ingredient amount must fit Numeric(10, 2)")
+        unit = ing.get("unit")
+        if unit is not None and not isinstance(unit, str):
+            raise HTTPException(status_code=400,
+                                detail="ingredient unit must be a string")
+        if unit is not None and len(unit) > 20:
+            raise HTTPException(
+                status_code=400,
+                detail="ingredient unit must be at most 20 characters")
 
 
 def _commit() -> str:
@@ -791,6 +850,7 @@ def create_recipe_admin(request: Request, body: dict,
     title = body.get("title")
     if not isinstance(title, str) or not title.strip():
         raise HTTPException(status_code=400, detail="title is required")
+    _validate_recipe_text_lengths(title.strip())
     unknown = sorted(set(body) - {"title"} - set(RECIPE_CREATEABLE))
     if unknown:
         raise HTTPException(status_code=400,
@@ -802,15 +862,12 @@ def create_recipe_admin(request: Request, body: dict,
         raise HTTPException(status_code=400,
                             detail="steps_json must be a list or object")
     cook_time = body.get("cook_time")
-    if cook_time is not None and (
-            isinstance(cook_time, bool)
-            or not isinstance(cook_time, int)):
-        raise HTTPException(status_code=400,
-                            detail="cook_time must be an integer")
+    _validate_cook_time(cook_time)
     ingredients = body.get("ingredients")
     if ingredients is not None and not isinstance(ingredients, list):
         raise HTTPException(status_code=400,
                             detail="ingredients must be a list")
+    _validate_ingredients(ingredients or [])
     engine = get_engine()
     with engine.begin() as conn:
         recipe_id = conn.execute(
@@ -830,15 +887,7 @@ def create_recipe_admin(request: Request, body: dict,
              "slug": body.get("slug"), "aname": body.get("author")},
         ).scalar_one()
         for ing in ingredients or []:
-            if not isinstance(ing, dict):
-                raise HTTPException(
-                    status_code=400,
-                    detail="each ingredient must be an object")
             raw = ing.get("raw_name") or ing.get("name")
-            if not isinstance(raw, str) or not raw.strip():
-                raise HTTPException(
-                    status_code=400,
-                    detail="each ingredient needs a name")
             conn.execute(
                 text("INSERT INTO recipe_ingredients (recipe_id,"
                      " raw_name, amount, unit, is_main_ingredient)"
@@ -878,15 +927,14 @@ def update_recipe_admin(recipe_id: uuid.UUID, request: Request,
                             or not body["title"].strip()):
         raise HTTPException(status_code=400,
                             detail="title must not be blank")
+    if "title" in body:
+        _validate_recipe_text_lengths(body["title"].strip())
     if "steps_json" in body and body["steps_json"] is not None \
             and not isinstance(body["steps_json"], (list, dict)):
         raise HTTPException(status_code=400,
                             detail="steps_json must be a list or object")
-    if "cook_time" in body and body["cook_time"] is not None and (
-            isinstance(body["cook_time"], bool)
-            or not isinstance(body["cook_time"], int)):
-        raise HTTPException(status_code=400,
-                            detail="cook_time must be an integer")
+    if "cook_time" in body:
+        _validate_cook_time(body["cook_time"])
     engine = get_engine()
     with engine.begin() as conn:
         row = conn.execute(

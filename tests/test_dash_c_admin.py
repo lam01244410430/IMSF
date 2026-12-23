@@ -822,6 +822,64 @@ def test_recipes_admin_crud_and_public_visibility(db_engine, monkeypatch):
     assert len(audit_rows("recipe_updated")) == 2
 
 
+def test_recipe_admin_schema_bounds(db_engine, monkeypatch):
+    admin_id = create_user(email="admin-recipe-bounds@example.com")
+    set_admins(monkeypatch, admin_id)
+    h = headers_for(admin_id)
+
+    invalid_creates = [
+        {"title": "x" * 201},
+        {"title": "Soup", "cook_time": 2147483648},
+        {"title": "Soup", "cook_time": -2147483649},
+        {"title": "Soup", "ingredients": [
+            {"name": "water", "amount": 0.001, "unit": "ml"}]},
+        {"title": "Soup", "ingredients": [
+            {"name": "water", "amount": 100000000, "unit": "ml"}]},
+        {"title": "Soup", "ingredients": [
+            {"name": "water", "amount": 1, "unit": "u" * 21}]},
+        {"title": "Soup", "ingredients": [
+            {"name": "water", "amount": 1, "unit": 1}]},
+    ]
+    for body in invalid_creates:
+        r = client.post("/api/v2/admin/recipes", json=body, headers=h)
+        assert r.status_code == 400, (body, r.text)
+
+    engine = _db()
+    with engine.connect() as conn:
+        assert conn.execute(
+            text("SELECT count(*) FROM community_recipes")).scalar_one() == 0
+        assert conn.execute(
+            text("SELECT count(*) FROM recipe_ingredients")).scalar_one() == 0
+    engine.dispose()
+
+    r = client.post("/api/v2/admin/recipes",
+                    json={"title": "x" * 200,
+                          "cook_time": 2147483647,
+                          "ingredients": [{
+                              "name": "water",
+                              "amount": 99999999.99,
+                              "unit": "u" * 20,
+                          }]},
+                    headers=h)
+    assert r.status_code == 200, r.text
+    recipe_id = r.json()["id"]
+
+    for body in ({"title": "y" * 201}, {"cook_time": 2147483648}):
+        r = client.patch(f"/api/v2/admin/recipes/{recipe_id}",
+                         json=body, headers=h)
+        assert r.status_code == 400, r.text
+    engine = _db()
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT title, cook_time FROM community_recipes"
+                 " WHERE id = :id"),
+            {"id": recipe_id},
+        ).first()
+    engine.dispose()
+    assert len(row[0]) == 200
+    assert row[1] == 2147483647
+
+
 # --- (d) knowledge 503 -------------------------------------------------------
 
 
