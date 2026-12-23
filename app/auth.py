@@ -171,6 +171,16 @@ def _uuid_subject(payload: dict) -> uuid.UUID | None:
         return None
 
 
+def _token_version(payload: dict) -> int | None:
+    """Integer auth-version claim, with a missing legacy claim counting as version 1."""
+    ver = payload.get("ver")
+    if ver is None:
+        return 1
+    if isinstance(ver, bool) or not isinstance(ver, int):
+        return None
+    return ver
+
+
 def require_auth(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> Identity:
@@ -189,9 +199,10 @@ def require_auth(
     if payload.get("typ") != "access":
         raise HTTPException(status_code=401, detail="Not an access token")
     user_id = _uuid_subject(payload)
-    if user_id is None:
+    version = _token_version(payload)
+    if user_id is None or version is None:
         raise HTTPException(status_code=401, detail="Invalid token")
-    _check_user_auth(user_id, payload.get("ver"))
+    _check_user_auth(user_id, version)
     return Identity(user_id, via_service_token=False)
 
 def optional_auth(
@@ -220,10 +231,11 @@ def optional_auth(
     if payload.get("typ") != "access":
         return None
     user_id = _uuid_subject(payload)
-    if user_id is None:
+    version = _token_version(payload)
+    if user_id is None or version is None:
         return None
     try:
-        _check_user_auth(user_id, payload.get("ver"))
+        _check_user_auth(user_id, version)
     except HTTPException:
         return None
     return Identity(user_id, via_service_token=False)

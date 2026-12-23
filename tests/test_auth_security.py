@@ -59,3 +59,29 @@ def test_access_auth_rejects_malformed_subject(monkeypatch, payload):
     assert excinfo.value.status_code == 401
     assert excinfo.value.detail == "Invalid token"
     assert optional_auth(creds) is None
+
+
+@pytest.mark.parametrize("version", (True, 1.0, "1", [], {}))
+def test_access_auth_rejects_malformed_version(monkeypatch, version):
+    monkeypatch.setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef")
+    payload = {"typ": "access", "sub": str(uuid.uuid4()), "ver": version}
+    token = jwt.encode(payload, jwt_secret(), algorithm="HS256")
+    creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+
+    with pytest.raises(HTTPException) as excinfo:
+        require_auth(creds)
+    assert excinfo.value.status_code == 401
+    assert excinfo.value.detail == "Invalid token"
+    assert optional_auth(creds) is None
+
+
+@pytest.mark.parametrize("version", (True, 1.0, "1", [], {}))
+def test_refresh_rejects_malformed_version(monkeypatch, version):
+    monkeypatch.setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef")
+    payload = {"typ": "refresh", "sub": str(uuid.uuid4()), "ver": version}
+    token = jwt.encode(payload, jwt_secret(), algorithm="HS256")
+
+    with pytest.raises(HTTPException) as excinfo:
+        refresh(RefreshIn(refresh_token=token))
+    assert excinfo.value.status_code == 401
+    assert excinfo.value.detail == "Invalid refresh token"

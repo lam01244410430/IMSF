@@ -319,15 +319,17 @@ def refresh(body: RefreshIn):
     # (mint anyway): there is no user-deletion path in v1, so a row can
     # only be missing for a token minted in tests, and an existing test
     # asserts refresh succeeds for such a token.
-    from app.auth import _load_user_auth
+    from app.auth import _load_user_auth, _token_version
 
+    version = _token_version(payload)
+    if version is None:
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
     loaded = _load_user_auth(user_id)
     if loaded is not None:
         disabled_at, auth_version = loaded
         if disabled_at is not None:
             raise HTTPException(status_code=403, detail="Account disabled")
-        ver = 1 if payload.get("ver") is None else payload.get("ver")
-        if ver != auth_version:
+        if version != auth_version:
             raise HTTPException(status_code=401,
                                 detail="Token version mismatch")
         return {"access_token": mint_access_token(user_id, auth_version)}
