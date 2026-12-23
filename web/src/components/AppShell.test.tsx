@@ -559,4 +559,49 @@ describe('AppShell household selection propagation', () => {
     expect(document.querySelector('.app-topbar')?.textContent).toContain('VND')
     expect(document.querySelector('.app-topbar')?.textContent).toContain('Asia/Ho_Chi_Minh')
   })
+
+  it('notifies household listeners when the server replaces a revoked stored household', async () => {
+    const current = {
+      id: '33333333-2222-3333-4444-555555555555',
+      name: '我们家',
+      default_currency: 'CNY',
+      timezone: 'Asia/Shanghai',
+      locale: 'zh-CN',
+      created_at: null,
+      role: 'owner',
+    }
+    const notificationHouseholds: string[] = []
+    setTokens('access-1', 'refresh-1')
+    setStoredHouseholdId('revoked-household')
+    setStoredHouseholdName('Revoked Home')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url === '/api/v2/households') {
+          return Promise.resolve(new Response(JSON.stringify([current]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }))
+        }
+        if (url.startsWith('/api/v2/notifications?')) {
+          const householdId = new URL(url, 'https://imsf.test').searchParams.get('household_id')
+          if (householdId) notificationHouseholds.push(householdId)
+          return Promise.resolve(new Response('[]', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }))
+        }
+        return Promise.reject(new Error(`unexpected fetch ${url}`))
+      }),
+    )
+
+    renderShell(['/app/dashboard'])
+
+    await waitFor(() => {
+      expect(notificationHouseholds).toContain(current.id)
+    })
+    expect(notificationHouseholds).toContain('revoked-household')
+    expect(window.localStorage.getItem(STORAGE_KEYS.household)).toBe(current.id)
+  })
 })

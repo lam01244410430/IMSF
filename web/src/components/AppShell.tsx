@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router'
 import { listHouseholds, type Household } from '../lib/api'
 import {
+  clearStoredHouseholdSelection,
   getStoredHouseholdId,
   getStoredHouseholdName,
-  setStoredHouseholdId,
   HOUSEHOLD_CHANGED_EVENT,
+  selectStoredHousehold,
   type StoredHouseholdSelection,
-  setStoredHouseholdName,
 } from '../lib/auth'
 import { Icon, type IconName } from './Icon'
 import { AccountMenu } from './AccountMenu'
@@ -106,14 +106,17 @@ function HouseholdGate({ onHouseholdReady }: { onHouseholdReady: (household: Hou
       .then((households) => {
         if (cancelled) return
         if (households.length === 0) {
+          if (getStoredHouseholdId() !== null) clearStoredHouseholdSelection()
           setState('empty')
           return
         }
         const stored = getStoredHouseholdId()
         const current = households.find((item) => item.id === stored) ?? households[0]
         if (current.id !== stored) {
-          setStoredHouseholdId(current.id)
-          setStoredHouseholdName(current.name)
+          // Optimistic pages and shell chrome may already have started with
+          // the revoked id. This is an authoritative server correction, not
+          // a preference save, so listeners need the change event to reload.
+          selectStoredHousehold(current)
         }
         onHouseholdReady(current)
         setState('ready')

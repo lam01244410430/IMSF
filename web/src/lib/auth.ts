@@ -147,9 +147,9 @@ export function setStoredHouseholdName(name: string): void {
   storageSet(STORAGE_KEYS.householdName, name)
 }
 
-/** Select the active household after an explicit user choice. The shell and
- *  household-scoped hooks listen for this event; login/bootstrap corrections
- *  intentionally do not use it because they are not a user switch. */
+/** Select the active household after an explicit user choice or an
+ *  authoritative server correction. The shell and household-scoped hooks
+ *  listen for this event and replace data from the previous household. */
 export function selectStoredHousehold(household: StoredHouseholdSelection): void {
   setStoredHouseholdId(household.id)
   setStoredHouseholdName(household.name)
