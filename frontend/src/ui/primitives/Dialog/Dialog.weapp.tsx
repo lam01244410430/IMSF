@@ -1,5 +1,5 @@
 /**
- * Dialog — WeChat Mini Program (NutUI React 3.0.20 Dialog, khai báo).
+ * Dialog — WeChat Mini Program (NutUI React 4.0.0 Dialog, khai báo).
  * confirmDialog / DialogHost: imperative qua dialogStore (dùng chung).
  */
 import { Dialog as NutDialog } from '@nutui/nutui-react-taro'

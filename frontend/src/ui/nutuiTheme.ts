@@ -7,7 +7,7 @@
  * nhận tồn tại, nhưng stylesheet override là cơ chế chính theo doc).
  *
  * File này chỉ export locale zh-CN cho ConfigProvider (đã xác nhận tồn tại
- * trong @nutui/nutui-react-taro@3.0.20: dist/es/locales/zh-CN).
+ * trong @nutui/nutui-react-taro@4.0.0: dist/es/locales/zh-CN).
  */
 import zhCN from '@nutui/nutui-react-taro/dist/es/locales/zh-CN'
 

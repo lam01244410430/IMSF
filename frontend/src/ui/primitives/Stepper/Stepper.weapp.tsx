@@ -1,5 +1,5 @@
 /**
- * Stepper — WeChat Mini Program (NutUI React 3.0.20 InputNumber).
+ * Stepper — WeChat Mini Program (NutUI React 4.0.0 InputNumber).
  */
 import { InputNumber as NutInputNumber } from '@nutui/nutui-react-taro'
 import type { StepperProps } from './Stepper.types'

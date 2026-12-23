@@ -1,5 +1,5 @@
 /**
- * ImagePreview — WeChat Mini Program (NutUI React 3.0.20 ImagePreview).
+ * ImagePreview — WeChat Mini Program (NutUI React 4.0.0 ImagePreview).
  */
 import { ImagePreview as NutImagePreview } from '@nutui/nutui-react-taro'
 import type { ImagePreviewProps } from './ImagePreview.types'

@@ -1,5 +1,5 @@
 /**
- * Skeleton — WeChat Mini Program (NutUI React 3.0.20 Skeleton).
+ * Skeleton — WeChat Mini Program (NutUI React 4.0.0 Skeleton).
  */
 import { Skeleton as NutSkeleton } from '@nutui/nutui-react-taro'
 import type { SkeletonProps } from './Skeleton.types'

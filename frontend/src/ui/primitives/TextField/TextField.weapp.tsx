@@ -1,5 +1,5 @@
 /**
- * TextField — WeChat Mini Program (NutUI React 3.0.20 Input).
+ * TextField — WeChat Mini Program (NutUI React 4.0.0 Input).
  * NutUI Input không có floating label: label render phía trên, error /
  * helper phía dưới, theo tokens (§3.1).
  */

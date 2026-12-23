@@ -1,5 +1,5 @@
 /**
- * ListRow — WeChat Mini Program (NutUI React 3.0.20 Cell).
+ * ListRow — WeChat Mini Program (NutUI React 4.0.0 Cell).
  */
 import { View, Text } from '@tarojs/components'
 import { Cell } from '@nutui/nutui-react-taro'

@@ -64,8 +64,11 @@ describe('Button twin', () => {
 
   it('keeps the 44px touch-target floor on weapp without overriding H5 theme sizing', () => {
     render(<ButtonWeapp size='small'>确认</ButtonWeapp>)
-    expect(screen.getByText('确认').closest('button')?.style.minWidth).toBe('44px')
-    expect(screen.getByText('确认').closest('button')?.style.minHeight).toBe('44px')
+    // NutUI 4 renders the Mini Program button as an accessible Taro View
+    // (`role="button"`), not a native HTML button in the jsdom twin.
+    const nutButton = screen.getByText('确认').closest('.nut-button') as HTMLElement | null
+    expect(nutButton?.style.minWidth).toBe('44px')
+    expect(nutButton?.style.minHeight).toBe('44px')
     cleanup()
     render(<ButtonH5 size='small'>确认</ButtonH5>)
     // H5 đã có min-height 48px qua muiTheme root và min-width 64px mặc định

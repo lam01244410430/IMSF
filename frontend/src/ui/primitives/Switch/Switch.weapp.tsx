@@ -1,5 +1,5 @@
 /**
- * Switch — WeChat Mini Program (NutUI React 3.0.20 Switch).
+ * Switch — WeChat Mini Program (NutUI React 4.0.0 Switch).
  */
 import { Switch as NutSwitch } from '@nutui/nutui-react-taro'
 import type { SwitchProps } from './Switch.types'
