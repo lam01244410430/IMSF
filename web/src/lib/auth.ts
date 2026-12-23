@@ -318,6 +318,18 @@ export async function apiGetJson<T>(path: string): Promise<T> {
   return (await res.json()) as T
 }
 
+function storeAuthResponse(data: AuthResponse): void {
+  setTokens(data.access_token, data.refresh_token)
+  setStoredUserEmail(data.user?.email)
+  storeUserName(data.user)
+  if (data.households.length > 0) {
+    setStoredHouseholdId(data.households[0].id)
+    if (data.households[0].name) {
+      setStoredHouseholdName(data.households[0].name)
+    }
+  }
+}
+
 /** Email login (Phase 2, migration 0006). Stores both tokens and the
  *  first household id when the backend returns households. */
 export async function loginWithEmail(
@@ -331,15 +343,7 @@ export async function loginWithEmail(
   })
   if (!res.ok) throw await parseError(res)
   const data = (await res.json()) as AuthResponse
-  setTokens(data.access_token, data.refresh_token)
-  setStoredUserEmail(data.user?.email)
-  storeUserName(data.user)
-  if (data.households.length > 0) {
-    setStoredHouseholdId(data.households[0].id)
-    if (data.households[0].name) {
-      setStoredHouseholdName(data.households[0].name)
-    }
-  }
+  storeAuthResponse(data)
   return data
 }
 
@@ -364,14 +368,27 @@ export async function registerWithEmail(
   })
   if (!res.ok) throw await parseError(res)
   const data = (await res.json()) as AuthResponse
-  setTokens(data.access_token, data.refresh_token)
-  setStoredUserEmail(data.user?.email)
-  storeUserName(data.user)
-  if (data.households.length > 0) {
-    setStoredHouseholdId(data.households[0].id)
-    if (data.households[0].name) {
-      setStoredHouseholdName(data.households[0].name)
-    }
-  }
+  storeAuthResponse(data)
+  return data
+}
+
+/** Change the current email-account password. The backend rotates
+ *  ``auth_version`` and returns fresh tokens; every other prior session
+ *  is invalidated. */
+export async function changeEmailPassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<AuthResponse> {
+  const res = await apiFetch('/api/v2/auth/email/change-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  })
+  if (!res.ok) throw await parseError(res)
+  const data = (await res.json()) as AuthResponse
+  storeAuthResponse(data)
   return data
 }

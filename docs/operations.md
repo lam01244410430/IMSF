@@ -107,8 +107,13 @@ same secret variables; never print or commit those values.
 ## Email login (Phase 2, migration 0006)
 
 - Endpoints `POST /api/v2/auth/email/register` and `/login`; passwords are
-  argon2id hashes (`password_hash` column). **No email verification in v1**
-  (no SMTP) and **no forgot/reset/change-password endpoint**.
+  argon2id hashes (`password_hash` column). Authenticated email users can
+  change the password with `POST /api/v2/auth/email/change-password`; a
+  successful change increments `auth_version`, invalidates prior access and
+  refresh tokens and returns fresh tokens for the current session. The
+  existing password-lockout state applies to this endpoint too, so a valid
+  bearer token cannot bypass online-guessing protection. **No email
+  verification in v1** (no SMTP) and **no forgot/reset email flow**.
 - **Admin password reset (manual operator command only):** run
   `python scripts/admin_reset_password.py --email user@example.com` against
   the production database as an Altare command job or equivalent operator

@@ -2317,6 +2317,10 @@ select:focus-visible {
   word-break: break-all;
 }
 
+.mine-password-form {
+  max-width: 420px;
+}
+
 .mine-links {
   list-style: none;
   margin: 0;

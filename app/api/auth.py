@@ -7,11 +7,14 @@ POST /api/v2/auth/email/register — email + password registration
 (reform §7.3.1); register returns tokens immediately (register = login).
 POST /api/v2/auth/email/login — email + password login (§7.3.2) with
 rate limiting + lockout in PostgreSQL (§7.6).
+POST /api/v2/auth/email/change-password — authenticated password change;
+rotates auth_version so prior access/refresh tokens stop working.
 
 Email-login notes (reform §7):
 - NO email verification in v1 (no SMTP): anyone can register with
   someone else's email; never send sensitive info to an unverified
-  email; there is no password-reset endpoint in v1.
+  email; there is no forgot-password email flow in v1. Authenticated
+  users can change their password, which rotates ``auth_version``.
 - A user with both a WeChat account and an email account has TWO
   separate user rows in v1 (no account linking yet).
 - Plaintext passwords and hashes are NEVER logged; login error paths
@@ -27,12 +30,18 @@ Email-login notes (reform §7):
 import os
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from app.auth import jwt_secret, mint_access_token, mint_refresh_token
+from app.auth import (
+    Identity,
+    jwt_secret,
+    mint_access_token,
+    mint_refresh_token,
+    require_auth,
+)
 from app.db import get_engine
 from app.passwords import hash_password, needs_rehash, verify_password
 
@@ -129,6 +138,17 @@ def _login_rate_limit_start(email: str) -> None:
         raise HTTPException(status_code=503, detail=AUTH_DB_UNAVAILABLE)
 
 
+def _raise_if_login_locked(email: str) -> None:
+    """Fail closed while the account's password-check lock is active."""
+    try:
+        with get_engine().begin() as conn:
+            if _db_key_exists(conn, f"login_lock:{email}"):
+                raise HTTPException(status_code=429,
+                                    detail="Too many requests")
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail=AUTH_DB_UNAVAILABLE)
+
+
 def _record_wrong_password(email: str) -> bool:
     """Record one wrong password; return True when the account became locked."""
     try:
@@ -201,6 +221,11 @@ class EmailRegisterIn(BaseModel):
 class EmailLoginIn(BaseModel):
     email: EmailStr
     password: str
+
+
+class EmailChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 @router.post("/wechat")
@@ -387,4 +412,64 @@ def email_login(body: EmailLoginIn):
         households = _households_for(conn, user_id)
     return _auth_response(
         user_id, {"id": str(user_id), "email": email, "name": name},
+        households, auth_version)
+
+
+@router.post("/email/change-password")
+def email_change_password(
+    body: EmailChangePasswordIn,
+    ident: Identity = Depends(require_auth),
+):
+    """Change an email account password and invalidate every prior session.
+
+    ``auth_version`` is the revocation mechanism used by both access and
+    refresh tokens. The compare-and-swap on the old hash keeps concurrent
+    changes/admin resets from silently overwriting each other.
+    """
+    engine = get_engine()
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT email, password_hash, name, disabled_at"
+                 " FROM users WHERE id = :id"),
+            {"id": ident.user_id},
+        ).first()
+    if row is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    email, stored_hash, name, disabled_at = row
+    if disabled_at is not None:
+        raise HTTPException(status_code=403, detail="Account disabled")
+    if not email or not stored_hash:
+        raise HTTPException(
+            status_code=400,
+            detail="Password login is not available for this account")
+    if body.current_password == body.new_password:
+        raise HTTPException(
+            status_code=400, detail="New password must be different")
+    _raise_if_login_locked(email)
+    if not verify_password(stored_hash, body.current_password):
+        if _record_wrong_password(email):
+            raise HTTPException(status_code=429, detail="Too many requests")
+        raise HTTPException(
+            status_code=403, detail="Current password is incorrect")
+
+    new_hash = hash_password(body.new_password)
+    with engine.begin() as conn:
+        auth_version = conn.execute(
+            text("UPDATE users"
+                 " SET password_hash = :new_hash,"
+                 " auth_version = auth_version + 1"
+                 " WHERE id = :id AND password_hash = :old_hash"
+                 " AND disabled_at IS NULL"
+                 " RETURNING auth_version"),
+            {"new_hash": new_hash, "old_hash": stored_hash,
+             "id": ident.user_id},
+        ).scalar()
+        if auth_version is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Password changed by another session; log in again")
+        _db_delete_key(conn, f"login_attempts:{email}")
+        households = _households_for(conn, ident.user_id)
+    return _auth_response(
+        ident.user_id, {"id": str(ident.user_id), "email": email, "name": name},
         households, auth_version)

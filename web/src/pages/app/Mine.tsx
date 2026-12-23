@@ -6,14 +6,17 @@
  * button. Links to the receipts list and to equipment maintenance
  * (which has no sidebar item).
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { Link, useNavigate } from 'react-router'
 import {
+  ApiError,
+  changeEmailPassword,
   getStoredUserEmail,
   getStoredUserName,
   logout,
 } from '../../lib/auth'
+import type { Dict } from '../../lib/i18n'
 import { getAdminMe } from '../../lib/admin'
 import { listHouseholds, type Household } from '../../lib/api'
 import { resolveCurrency } from '../../lib/format'
@@ -36,6 +39,19 @@ export function MinePage() {
   // here on 我的 — never on every app page — and any failure (403 for
   // a normal user, expired session, network) simply hides the link.
   const [isAdmin, setIsAdmin] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
+  const [passwordErrors, setPasswordErrors] = useState<{
+    current?: keyof Dict
+    new?: keyof Dict
+    confirm?: keyof Dict
+  }>({})
+  const [passwordNotice, setPasswordNotice] = useState<{
+    kind: 'success' | 'error'
+    key: keyof Dict
+  } | null>(null)
+  const [changingPassword, setChangingPassword] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -66,6 +82,42 @@ export function MinePage() {
     navigate('/login', { replace: true })
   }
 
+  async function handlePasswordChange(event: FormEvent) {
+    event.preventDefault()
+    if (changingPassword) return
+    const errors: typeof passwordErrors = {}
+    if (!currentPassword) errors.current = 'mine.currentPasswordRequired'
+    if (newPassword.length < 8) errors.new = 'err.passwordShort'
+    else if (newPassword === currentPassword) errors.new = 'mine.passwordMustDiffer'
+    if (confirmNewPassword !== newPassword) errors.confirm = 'err.passwordMismatch'
+    setPasswordErrors(errors)
+    setPasswordNotice(null)
+    if (Object.keys(errors).length > 0) return
+
+    setChangingPassword(true)
+    try {
+      await changeEmailPassword(currentPassword, newPassword)
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmNewPassword('')
+      setPasswordNotice({ kind: 'success', key: 'mine.changePasswordSuccess' })
+    } catch (err: unknown) {
+      let key: keyof Dict = 'err.network'
+      if (err instanceof ApiError) {
+        if (err.status === 403) key = 'mine.currentPasswordWrong'
+        else if (err.status === 400 && err.message.includes('Password login')) {
+          key = 'mine.passwordUnavailable'
+        } else if (err.status === 400) key = 'mine.passwordMustDiffer'
+        else if (err.status === 409) key = 'mine.passwordChangedElsewhere'
+        else if (err.status === 429) key = 'err.tooFrequent'
+        else key = 'err.server'
+      }
+      setPasswordNotice({ kind: 'error', key })
+    } finally {
+      setChangingPassword(false)
+    }
+  }
+
   return (
     <div className="page">
       <h1 className="page-title">我的</h1>
@@ -84,6 +136,79 @@ export function MinePage() {
         <p className="page-note">
           显示名称来自上次登录或注册时保存的信息；后端尚未提供昵称字段。
         </p>
+      </section>
+      <section className="mine-section" aria-label={t['mine.changePassword']}>
+        <h2>{t['mine.changePassword']}</h2>
+        <form className="auth-form mine-password-form" onSubmit={handlePasswordChange} noValidate>
+          <div className="auth-field">
+            <label htmlFor="mine-current-password">{t['mine.currentPassword']}</label>
+            <input
+              id="mine-current-password"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              aria-invalid={passwordErrors.current !== undefined}
+              aria-describedby={passwordErrors.current ? 'mine-current-password-error' : undefined}
+              onChange={(event) => {
+                setCurrentPassword(event.target.value)
+              }}
+            />
+            {passwordErrors.current ? (
+              <p id="mine-current-password-error" className="field-error">
+                {t[passwordErrors.current]}
+              </p>
+            ) : null}
+          </div>
+          <div className="auth-field">
+            <label htmlFor="mine-new-password">{t['mine.newPassword']}</label>
+            <input
+              id="mine-new-password"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              aria-invalid={passwordErrors.new !== undefined}
+              aria-describedby={passwordErrors.new ? 'mine-new-password-error' : undefined}
+              onChange={(event) => {
+                setNewPassword(event.target.value)
+              }}
+            />
+            {passwordErrors.new ? (
+              <p id="mine-new-password-error" className="field-error">
+                {t[passwordErrors.new]}
+              </p>
+            ) : null}
+          </div>
+          <div className="auth-field">
+            <label htmlFor="mine-confirm-new-password">{t['mine.confirmNewPassword']}</label>
+            <input
+              id="mine-confirm-new-password"
+              type="password"
+              autoComplete="new-password"
+              value={confirmNewPassword}
+              aria-invalid={passwordErrors.confirm !== undefined}
+              aria-describedby={passwordErrors.confirm ? 'mine-confirm-new-password-error' : undefined}
+              onChange={(event) => {
+                setConfirmNewPassword(event.target.value)
+              }}
+            />
+            {passwordErrors.confirm ? (
+              <p id="mine-confirm-new-password-error" className="field-error">
+                {t[passwordErrors.confirm]}
+              </p>
+            ) : null}
+          </div>
+          {passwordNotice ? (
+            <div
+              className={`notice ${passwordNotice.kind === 'success' ? 'notice-success' : 'notice-error'}`}
+              role={passwordNotice.kind === 'success' ? 'status' : 'alert'}
+            >
+              {t[passwordNotice.key]}
+            </div>
+          ) : null}
+          <button type="submit" className="btn btn-primary" disabled={changingPassword}>
+            {changingPassword ? t['mine.changingPassword'] : t['mine.changePasswordSubmit']}
+          </button>
+        </form>
       </section>
       <section className="mine-section" aria-label="家庭">
         <h2>家庭</h2>
