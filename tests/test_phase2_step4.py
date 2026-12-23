@@ -385,6 +385,56 @@ def test_maintenance_validation(db_engine):
     assert got["next_maintenance_date"] is None
 
 
+def test_equipment_text_schema_bounds(db_engine):
+    hid = mk_household()
+
+    r = client.post("/api/v2/equipments",
+                    json={"household_id": hid, "type": "x" * 51},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 422, r.text
+    assert "type must be at most 50" in r.json()["detail"]
+    r = client.post("/api/v2/equipments",
+                    json={"household_id": hid, "type": "air_conditioner",
+                          "name": "n" * 201},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 422, r.text
+    assert "name must be at most 200" in r.json()["detail"]
+    assert list_equipments(hid) == []
+
+    eq = mk_equipment(hid, name="n" * 200, type="x" * 50)
+    assert len(eq["name"]) == 200
+    assert len(eq["type"]) == 50
+
+    original = get_equipment(eq["id"]).json()
+    r = client.patch(f"/api/v2/equipments/{eq['id']}",
+                     json={"type": "y" * 51}, headers=SERVICE_HEADERS)
+    assert r.status_code == 422, r.text
+    r = client.patch(f"/api/v2/equipments/{eq['id']}",
+                     json={"name": "m" * 201}, headers=SERVICE_HEADERS)
+    assert r.status_code == 422, r.text
+    assert get_equipment(eq["id"]).json()["name"] == original["name"]
+    assert get_equipment(eq["id"]).json()["type"] == original["type"]
+
+
+def test_maintenance_cost_numeric_bounds(db_engine):
+    hid = mk_household()
+    eq = mk_equipment(hid, maintenance_interval_days=90)
+    eid = eq["id"]
+
+    for cost in (0.001, 100000000):
+        r = log_maintenance(eid, cost=cost, currency="CNY")
+        assert r.status_code == 422, r.text
+        assert "fit Numeric(10, 2)" in r.json()["detail"]
+    assert count_logs(db_engine, eid) == 0
+    assert count_maintenance_transactions(db_engine, hid) == 0
+    assert get_equipment(eid).json()["last_maintained_at"] is None
+
+    r = log_maintenance(eid, cost=99999999.99, currency="CNY")
+    assert r.status_code == 201, r.text
+    assert r.json()["log"]["cost"] == 99999999.99
+    assert r.json()["transaction"]["amount"] == 99999999.99
+
+
 def test_maintenance_history_order_and_limit(db_engine):
     hid = mk_household()
     eq = mk_equipment(hid, maintenance_interval_days=90)
