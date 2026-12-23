@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MinePage } from './Mine'
@@ -151,5 +151,122 @@ describe('MinePage admin link (Dashboard Phase C, contract §5)', () => {
     renderPage()
     await screen.findByText('lam@example.com')
     expect(screen.queryByRole('link', { name: '管理后台' })).toBeNull()
+  })
+})
+
+describe('MinePage password change', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    resetAuthState()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function renderPage() {
+    return render(
+      <MemoryRouter>
+        <MinePage />
+      </MemoryRouter>,
+    )
+  }
+
+  function stubPasswordChange(response: () => Response) {
+    const fetchMock = vi.fn((url: string, _options?: RequestInit) => {
+      if (url.startsWith('/api/v2/households'))
+        return Promise.resolve(jsonResponse([HOUSEHOLD]))
+      if (url === '/api/v2/auth/email/change-password')
+        return Promise.resolve(response())
+      return Promise.resolve(jsonResponse(null, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  function fillValidForm() {
+    fireEvent.change(screen.getByLabelText('当前密码'), {
+      target: { value: 'Password123' },
+    })
+    fireEvent.change(screen.getByLabelText('新密码'), {
+      target: { value: 'NewPassword123' },
+    })
+    fireEvent.change(screen.getByLabelText('确认新密码'), {
+      target: { value: 'NewPassword123' },
+    })
+  }
+
+  it('submits snake_case passwords and stores the rotated tokens', async () => {
+    setTokens('access-old', 'refresh-old')
+    window.localStorage.setItem(STORAGE_KEYS.email, 'lam@example.com')
+    const fetchMock = stubPasswordChange(() =>
+      jsonResponse({
+        access_token: 'access-new',
+        refresh_token: 'refresh-new',
+        user: { id: 'u-1', email: 'lam@example.com', name: 'Lam' },
+        households: [{ id: HOUSEHOLD.id, name: HOUSEHOLD.name }],
+      }),
+    )
+    renderPage()
+    fillValidForm()
+    fireEvent.click(screen.getByRole('button', { name: '保存新密码' }))
+
+    expect(
+      await screen.findByText('密码已修改。其他设备需要重新登录。'),
+    ).toBeDefined()
+    const call = fetchMock.mock.calls.find(
+      ([url]) => url === '/api/v2/auth/email/change-password',
+    )
+    expect(call).toBeDefined()
+    const init = call?.[1] as RequestInit
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(
+      JSON.stringify({
+        current_password: 'Password123',
+        new_password: 'NewPassword123',
+      }),
+    )
+    expect((init.headers as Record<string, string>).Authorization).toBe(
+      'Bearer access-old',
+    )
+    expect(window.localStorage.getItem(STORAGE_KEYS.access)).toBe('access-new')
+    expect(window.localStorage.getItem(STORAGE_KEYS.refresh)).toBe('refresh-new')
+  })
+
+  it('validates confirmation locally without posting', () => {
+    setTokens('access-old', 'refresh-old')
+    const fetchMock = stubPasswordChange(() => jsonResponse({}, 500))
+    renderPage()
+    fireEvent.change(screen.getByLabelText('当前密码'), {
+      target: { value: 'Password123' },
+    })
+    fireEvent.change(screen.getByLabelText('新密码'), {
+      target: { value: 'NewPassword123' },
+    })
+    fireEvent.change(screen.getByLabelText('确认新密码'), {
+      target: { value: 'Different123' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存新密码' }))
+
+    expect(screen.getByText('两次输入的密码不一致')).toBeDefined()
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) => url === '/api/v2/auth/email/change-password',
+      ),
+    ).toBe(false)
+  })
+
+  it('maps a wrong current password to the friendly error', async () => {
+    setTokens('access-old', 'refresh-old')
+    stubPasswordChange(() =>
+      jsonResponse({ detail: 'Current password is incorrect' }, 403),
+    )
+    renderPage()
+    fillValidForm()
+    fireEvent.click(screen.getByRole('button', { name: '保存新密码' }))
+
+    expect(await screen.findByText('当前密码不正确')).toBeDefined()
   })
 })

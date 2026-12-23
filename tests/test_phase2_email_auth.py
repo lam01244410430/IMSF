@@ -18,6 +18,7 @@ expiring).
 
 import os
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
@@ -148,6 +149,22 @@ def get_user_row(email):
 
 def decode_access(token):
     return jwt.decode(token, os.environ["JWT_SECRET"], algorithms=["HS256"])
+
+
+def change_password(token, current="Password123", new="NewPassword123"):
+    return client.post(
+        "/api/v2/auth/email/change-password",
+        json={"current_password": current, "new_password": new},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def auth_get(path, token):
+    return client.get(path, headers={"Authorization": f"Bearer {token}"})
+
+
+def refresh_token(token):
+    return client.post("/api/v2/auth/refresh", json={"refresh_token": token})
 
 
 # --- register --------------------------------------------------------------
@@ -379,6 +396,124 @@ def test_login_422_bad_body(db_engine):
     assert client.post("/api/v2/auth/email/login",
                        json={"email": "not-an-email",
                              "password": "x"}).status_code == 422
+
+
+# --- password change ---------------------------------------------------------
+
+def test_change_password_rotates_hash_and_invalidates_prior_sessions(db_engine):
+    r = register("change@example.com", household_name="Home")
+    assert r.status_code == 200, r.text
+    original = r.json()
+    old_access = original["access_token"]
+    old_refresh = original["refresh_token"]
+
+    r = change_password(old_access)
+    assert r.status_code == 200, r.text
+    rotated = r.json()
+    assert set(rotated) == {"access_token", "refresh_token", "user", "households"}
+    assert decode_access(rotated["access_token"])["ver"] == 2
+    assert len(rotated["households"]) == 1
+
+    assert auth_get("/api/v2/households", old_access).status_code == 401
+    assert refresh_token(old_refresh).status_code == 401
+    assert auth_get("/api/v2/households", rotated["access_token"]).status_code == 200
+    assert refresh_token(rotated["refresh_token"]).status_code == 200
+
+    row = get_user_row("change@example.com")
+    assert row is not None
+    assert row[2].startswith("$argon2id$v=19$m=65536,t=3,p=4$")
+
+    clear_login_rl("change@example.com")
+    assert login("change@example.com", "Password123").status_code == 401
+    clear_login_rl("change@example.com")
+    assert login("change@example.com", "NewPassword123").status_code == 200
+
+
+def test_change_password_wrong_current_is_rate_limited(db_engine):
+    r = register("wrong-change@example.com")
+    token = r.json()["access_token"]
+    for _ in range(4):
+        attempt = change_password(token, current="WrongPassword")
+        assert attempt.status_code == 403
+        assert attempt.json()["detail"] == "Current password is incorrect"
+    attempt = change_password(token, current="WrongPassword")
+    assert attempt.status_code == 429
+    assert auth_key_row("login_lock:wrong-change@example.com") is not None
+
+    # The lock applies to password verification through this endpoint too:
+    # a valid bearer token must not become a bypass for online guessing.
+    assert change_password(token).status_code == 429
+    clear_auth_key("login_lock:wrong-change@example.com")
+    assert change_password(token).status_code == 200
+    assert auth_key_row("login_attempts:wrong-change@example.com") is None
+
+
+def test_change_password_rejects_same_password_and_bad_lengths(db_engine):
+    r = register("same-change@example.com")
+    token = r.json()["access_token"]
+    same = change_password(token, new="Password123")
+    assert same.status_code == 400
+    assert same.json()["detail"] == "New password must be different"
+    assert client.post(
+        "/api/v2/auth/email/change-password",
+        json={"current_password": "Password123", "new_password": "short"},
+        headers={"Authorization": f"Bearer {token}"},
+    ).status_code == 422
+    assert change_password(token).status_code == 200
+
+
+def test_change_password_wechat_only_account_has_no_password_login(db_engine):
+    from app.auth import mint_access_token
+
+    user_id = uuid.uuid4()
+    engine = sa.create_engine(_test_url())
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO users (id, wechat_openid, name)"
+                 " VALUES (:id, :oid, 'wechat')"),
+            {"id": user_id, "oid": f"openid-{user_id}"},
+        )
+    engine.dispose()
+    response = change_password(mint_access_token(user_id))
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Password login is not available for this account")
+
+
+def test_change_password_concurrent_changes_do_not_overwrite(db_engine):
+    import app.api.auth as auth_api
+
+    r = register("race-change@example.com")
+    token = r.json()["access_token"]
+    barrier = threading.Barrier(2)
+    real_hash = auth_api.hash_password
+
+    def synchronized_hash(password):
+        barrier.wait(timeout=5)
+        return real_hash(password)
+
+    def submit(new_password):
+        local_client = TestClient(app)
+        return local_client.post(
+            "/api/v2/auth/email/change-password",
+            json={"current_password": "Password123", "new_password": new_password},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    auth_api.hash_password = synchronized_hash
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(
+                lambda item: submit(item[1]),
+                enumerate(["FirstNewPassword123", "SecondNewPassword123"]),
+            ))
+    finally:
+        auth_api.hash_password = real_hash
+
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    loser = next(response for response in responses if response.status_code == 409)
+    assert loser.json()["detail"] == (
+        "Password changed by another session; log in again")
 
 
 # --- database-backed auth throttling regression tests ----------------------
