@@ -261,6 +261,15 @@ def test_register_concurrent_duplicate_gets_409_not_500(db_engine, monkeypatch):
     assert get_user_row("race@example.com") is not None
 
 
+def test_register_422_household_name_too_long(db_engine):
+    assert register(
+        "long-household@example.com", household_name="x" * 101,
+    ).status_code == 422
+    assert register(
+        "ok-household@example.com", household_name="x" * 100,
+    ).status_code == 200
+
+
 def test_register_422_bad_email(db_engine):
     assert register("not-an-email").status_code == 422
     assert register("").status_code == 422

@@ -1,11 +1,21 @@
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router'
-import { getStoredHouseholdName } from '../lib/auth'
+import { listHouseholds } from '../lib/api'
+import {
+  getStoredHouseholdId,
+  getStoredHouseholdName,
+  setStoredHouseholdId,
+  setStoredHouseholdName,
+} from '../lib/auth'
 import { Icon, type IconName } from './Icon'
 import { AccountMenu } from './AccountMenu'
 import { NotificationsBell } from './NotificationsBell'
 import { ThemeToggle } from './ThemeToggle'
 import { AnimatedOutlet } from './RouteMotion'
+import { HouseholdOnboarding } from './HouseholdOnboarding'
+import { LoadingSkeleton } from './LoadingSkeleton'
 import logoMarkUrl from '../assets/logo-mark.svg'
+import { useLanguage } from '../lib/i18n'
 
 interface NavItemDef {
   to: string
@@ -65,6 +75,89 @@ function SidebarNavGroup({
   )
 }
 
+function HouseholdGate({ onHouseholdReady }: { onHouseholdReady: (name: string) => void }) {
+  const { t } = useLanguage()
+  // A stored household id is optimistic evidence that this account already
+  // completed onboarding. Render immediately in that common case while the
+  // server check runs in parallel; only an account with no stored household
+  // waits behind the gate. This avoids adding a second sequential households
+  // round-trip before every page's own household hook.
+  const initiallyOptimistic = useRef(getStoredHouseholdId() !== null).current
+  const [state, setState] = useState<'loading' | 'ready' | 'empty' | 'error'>(
+    initiallyOptimistic ? 'ready' : 'loading',
+  )
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    listHouseholds()
+      .then((households) => {
+        if (cancelled) return
+        if (households.length === 0) {
+          setState('empty')
+          return
+        }
+        const stored = getStoredHouseholdId()
+        const current = households.find((item) => item.id === stored) ?? households[0]
+        if (current.id !== stored) {
+          setStoredHouseholdId(current.id)
+          setStoredHouseholdName(current.name)
+        }
+        onHouseholdReady(current.name)
+        setState('ready')
+      })
+      .catch(() => {
+        // When the shell rendered optimistically, the page itself will surface
+        // the same API failure; replacing it with a gate-level error would not
+        // add information. Without optimistic evidence, fail closed to a retry.
+        if (!cancelled && !initiallyOptimistic) setState('error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [attempt, initiallyOptimistic, onHouseholdReady])
+
+  if (state === 'loading') {
+    return (
+      <div className="household-gate">
+        <LoadingSkeleton label="加载中…" />
+      </div>
+    )
+  }
+  if (state === 'error') {
+    return (
+      <div className="household-gate">
+        <div className="notice notice-error" role="alert">
+          {t['household.loadFailed']}
+        </div>
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => {
+            setState('loading')
+            setAttempt((value) => value + 1)
+          }}
+        >
+          {t['household.retry']}
+        </button>
+      </div>
+    )
+  }
+  if (state === 'empty') {
+    return (
+      <div className="household-gate">
+        <HouseholdOnboarding
+          onCreated={(household) => {
+            onHouseholdReady(household.name)
+            setState('ready')
+          }}
+        />
+      </div>
+    )
+  }
+  return <AnimatedOutlet />
+}
+
 /**
  * App shell (FE-04 layout, plain CSS): sidebar 240px + topbar 64px +
  * content max-width 1200px left-aligned (desktop ≥1024px); below
@@ -78,7 +171,7 @@ function SidebarNavGroup({
  */
 export function AppShell() {
   const navigate = useNavigate()
-  const householdName = getStoredHouseholdName()
+  const [householdName, setHouseholdName] = useState(getStoredHouseholdName)
 
   return (
     <div className="app-shell">
@@ -128,7 +221,7 @@ export function AppShell() {
           <AccountMenu />
         </header>
         <main className="app-content">
-          <AnimatedOutlet />
+          <HouseholdGate onHouseholdReady={setHouseholdName} />
         </main>
       </div>
 

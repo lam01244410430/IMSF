@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../App'
 import { logout, resetAuthState, setTokens } from '../lib/auth'
 
@@ -24,6 +24,30 @@ function renderAt(path: string) {
   )
 }
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function stubHouseholds() {
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+    if (String(input) === '/api/v2/households') {
+      return Promise.resolve(jsonResponse([{
+        id: '11111111-2222-3333-4444-555555555555',
+        name: 'Test Home',
+        default_currency: 'CNY',
+        timezone: 'Asia/Shanghai',
+        locale: 'zh-CN',
+        created_at: null,
+        role: 'owner',
+      }]))
+    }
+    return Promise.reject(new Error(`unexpected fetch ${String(input)}`))
+  }))
+}
+
 describe('route guards', () => {
   beforeEach(() => {
     window.localStorage.clear()
@@ -35,6 +59,7 @@ describe('route guards', () => {
   // explicitly — otherwise renders accumulate and queries go ambiguous.
   afterEach(() => {
     cleanup()
+    vi.unstubAllGlobals()
   })
 
   it('unauthenticated /app/fridge → /login?next=/app/fridge', () => {
@@ -45,10 +70,11 @@ describe('route guards', () => {
     expect(screen.getByLabelText('邮箱')).toBeDefined()
   })
 
-  it('valid session: /app/fridge renders the fridge page', () => {
+  it('valid session: /app/fridge renders the fridge page', async () => {
     setTokens(fakeJwt(Math.floor(Date.now() / 1000) + 600), 'refresh-1')
+    stubHouseholds()
     const { container } = renderAt('/app/fridge')
-    expect(container.querySelector('main h1')?.textContent).toBe('冰箱')
+    expect(await screen.findByRole('heading', { name: '冰箱' })).toBeDefined()
     // The sidebar AND the bottom nav both link to 冰箱; both must show
     // the active state on this route.
     expect(
@@ -61,12 +87,14 @@ describe('route guards', () => {
 
   it('authenticated on /login → /app → /app/dashboard (redirect, Dashboard Phase B D1)', async () => {
     setTokens(fakeJwt(Math.floor(Date.now() / 1000) + 600), 'refresh-1')
+    stubHouseholds()
     renderAt('/login')
     expect(await screen.findByRole('heading', { name: '仪表盘' })).toBeDefined()
   })
 
   it('authenticated on /register → /app → /app/dashboard', async () => {
     setTokens(fakeJwt(Math.floor(Date.now() / 1000) + 600), 'refresh-1')
+    stubHouseholds()
     renderAt('/register')
     expect(await screen.findByRole('heading', { name: '仪表盘' })).toBeDefined()
   })
@@ -98,10 +126,11 @@ describe('route guards', () => {
     expect(within(header).queryByRole('link', { name: '注册' })).toBeNull()
   })
 
-  it('logout: after logout, /app redirects to /login', () => {
+  it('logout: after logout, /app redirects to /login', async () => {
     setTokens(fakeJwt(Math.floor(Date.now() / 1000) + 600), 'refresh-1')
+    stubHouseholds()
     const { unmount } = renderAt('/app/fridge')
-    expect(screen.getByRole('heading', { name: '冰箱' })).toBeDefined()
+    expect(await screen.findByRole('heading', { name: '冰箱' })).toBeDefined()
     logout()
     unmount()
     renderAt('/app/fridge')

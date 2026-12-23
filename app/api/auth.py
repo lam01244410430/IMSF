@@ -31,7 +31,7 @@ import os
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -215,7 +215,12 @@ class EmailRegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     name: str | None = None
-    household_name: str | None = None
+    household_name: str | None = Field(default=None, max_length=100)
+
+    @field_validator("household_name", mode="before")
+    @classmethod
+    def strip_household_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class EmailLoginIn(BaseModel):

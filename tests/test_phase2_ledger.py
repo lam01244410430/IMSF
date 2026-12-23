@@ -116,6 +116,21 @@ def mk_household(name="Test Home"):
     return r.json()["id"]
 
 
+def test_create_household_strips_name_and_rejects_blank_or_too_long(db_engine):
+    r = client.post("/api/v2/households", json={"name": "  Family Home  "},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 201, r.text
+    assert r.json()["name"] == "Family Home"
+    assert r.json()["role"] == "owner"
+
+    for name in ("", "   ", "x" * 101):
+        response = client.post("/api/v2/households", json={"name": name},
+                               headers=SERVICE_HEADERS)
+        assert response.status_code == 422, (name[:10], response.status_code)
+    assert client.post("/api/v2/households", json={"name": "x" * 100},
+                       headers=SERVICE_HEADERS).status_code == 201
+
+
 def upload_image(household_id, png_name):
     with open(FIXTURES / png_name, "rb") as fh:
         r = client.post(
