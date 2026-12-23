@@ -3,9 +3,10 @@ import uuid
 import jwt
 import pytest
 from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 
 from app.api.auth import RefreshIn, refresh
-from app.auth import jwt_secret, mint_access_token
+from app.auth import jwt_secret, mint_access_token, optional_auth, require_auth
 
 
 def test_jwt_secret_fail_closed_when_missing_placeholder_or_short(monkeypatch):
@@ -39,3 +40,19 @@ def test_refresh_rejects_malformed_subject(monkeypatch, payload):
         refresh(RefreshIn(refresh_token=token))
     assert excinfo.value.status_code == 401
     assert excinfo.value.detail == "Invalid refresh token"
+
+
+@pytest.mark.parametrize("subject", (None, 1, [], {}))
+def test_access_auth_rejects_nonstring_subject_without_server_error(
+        monkeypatch, subject):
+    monkeypatch.setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef")
+    token = jwt.encode(
+        {"typ": "access", "sub": subject, "exp": 4102444800},
+        jwt_secret(), algorithm="HS256")
+    creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+
+    with pytest.raises(HTTPException) as excinfo:
+        require_auth(creds)
+    assert excinfo.value.status_code == 401
+    assert excinfo.value.detail == "Invalid token"
+    assert optional_auth(creds) is None
