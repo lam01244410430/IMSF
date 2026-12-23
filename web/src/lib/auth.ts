@@ -259,8 +259,8 @@ export async function ensureFreshAccessToken(): Promise<void> {
 
 export async function refreshAccessToken(): Promise<string> {
   if (refreshPromise) return refreshPromise
+  const rt = getRefreshToken()
   refreshPromise = (async () => {
-    const rt = getRefreshToken()
     if (!rt) throw new AuthExpiredError()
     let res: Response
     try {
@@ -278,15 +278,20 @@ export async function refreshAccessToken(): Promise<string> {
     } | null
     const access = data?.access_token
     if (!access) throw new AuthExpiredError()
+    // The request cannot be cancelled once accepted, but its result belongs
+    // only to the session that started it. Logout/account-switch changes the
+    // stored refresh token; never write the old session over the current one.
+    if (getRefreshToken() !== rt) throw new AuthExpiredError()
     setAccessToken(access)
     return access
   })()
   try {
     return await refreshPromise
   } catch (err) {
-    // A failed refresh ends the session: clear tokens so the guard
-    // sends the user to /login instead of retrying forever.
-    clearTokens()
+    // A failed refresh ends the session that started it. If logout or an
+    // account switch already replaced that session, leave the current one
+    // untouched; otherwise clear tokens so the guard sends the user to login.
+    if (getRefreshToken() === rt) clearTokens()
     throw err
   } finally {
     refreshPromise = null

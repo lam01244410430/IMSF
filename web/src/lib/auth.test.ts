@@ -87,6 +87,40 @@ describe('auth client', () => {
     expect(getRefreshToken()).toBe('refresh-1')
   })
 
+  it('refresh completion after logout does not restore the old access token', async () => {
+    setTokens(fakeJwt(Math.floor(Date.now() / 1000) + 600), 'refresh-old')
+    let resolveRefresh!: (response: Response) => void
+    const refreshResponse = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve
+    })
+    fetchMock().mockReturnValueOnce(refreshResponse)
+    const pending = refreshAccessToken()
+    expect(fetchMock()).toHaveBeenCalledTimes(1)
+
+    logout()
+    resolveRefresh(jsonResponse(200, { access_token: 'renewed-old-access' }))
+    await expect(pending).rejects.toBeInstanceOf(AuthExpiredError)
+    expect(getAccessToken()).toBe('')
+    expect(getRefreshToken()).toBe('')
+  })
+
+  it('refresh completion after account switch does not overwrite the new session', async () => {
+    setTokens(fakeJwt(Math.floor(Date.now() / 1000) + 600), 'refresh-old')
+    let resolveRefresh!: (response: Response) => void
+    const refreshResponse = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve
+    })
+    fetchMock().mockReturnValueOnce(refreshResponse)
+    const pending = refreshAccessToken()
+    expect(fetchMock()).toHaveBeenCalledTimes(1)
+
+    setTokens('new-account-access', 'new-account-refresh')
+    resolveRefresh(jsonResponse(200, { access_token: 'renewed-old-access' }))
+    await expect(pending).rejects.toBeInstanceOf(AuthExpiredError)
+    expect(getAccessToken()).toBe('new-account-access')
+    expect(getRefreshToken()).toBe('new-account-refresh')
+  })
+
   it('401 → refresh once → retry once with the new token', async () => {
     const newAccess = fakeJwt(Math.floor(Date.now() / 1000) + 900)
     setTokens(fakeJwt(Math.floor(Date.now() / 1000) + 600), 'refresh-1')
