@@ -393,6 +393,9 @@ def test_manual_transaction_validation(db_engine):
 
     assert post(amount=0).status_code == 422
     assert post(amount=-5).status_code == 422
+    assert post(amount=1.234).status_code == 422
+    assert post(amount=100000000).status_code == 422
+    assert post(amount=99999999.99).status_code == 201
     assert post(currency="XXX").status_code == 422
     assert post(category="travel").status_code == 422
     assert post(type="transfer").status_code == 422
@@ -404,6 +407,13 @@ def test_manual_transaction_validation(db_engine):
     txn = post().json()
     assert client.patch(f"/api/v2/transactions/{txn['id']}", json={},
                         headers=SERVICE_HEADERS).status_code == 400
+    # PATCH applies the same Numeric(10, 2) validation.
+    assert client.patch(f"/api/v2/transactions/{txn['id']}",
+                        json={"amount": 1.234},
+                        headers=SERVICE_HEADERS).status_code == 422
+    assert client.patch(f"/api/v2/transactions/{txn['id']}",
+                        json={"amount": 100000000},
+                        headers=SERVICE_HEADERS).status_code == 422
     # PATCH with an invalid category -> 422.
     assert client.patch(f"/api/v2/transactions/{txn['id']}",
                         json={"category": "travel"},

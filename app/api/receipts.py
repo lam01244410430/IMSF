@@ -50,7 +50,7 @@ import logging
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -67,6 +67,7 @@ from app.auth import Identity, require_auth, require_household_member, require_r
 from app.db import (IDEMPOTENCY_PREFIX, IDEMPOTENCY_TTL_SECONDS, QUEUE_KEY,
                     get_engine, get_redis)
 from app.ledger import insert_receipt_transaction
+from app.numeric_validation import fits_numeric_10_2
 from app.rag import shelf_life_days_for
 from app.receipt_errors import OCR_QUEUE_DELAYED_MESSAGE
 from app.receipt_image_store import (ReceiptImageNotFoundError,
@@ -260,17 +261,6 @@ class ConfirmBody(BaseModel):
     # the client's draft was built from. First-party clients send it; older
     # clients may omit it for backwards compatibility.
     base_line_ids: list[uuid.UUID] | None = None
-
-
-def _fits_receipt_numeric(value: Decimal) -> bool:
-    """Whether a decimal fits Numeric(10, 2) without silent rounding."""
-    if not value.is_finite():
-        return False
-    try:
-        quantized = value.quantize(Decimal("0.01"))
-    except InvalidOperation:
-        return False
-    return value == quantized and abs(value) <= Decimal("99999999.99")
 
 
 def _load_master_map(conn) -> dict[str, dict]:
@@ -789,7 +779,7 @@ def confirm_receipt(receipt_id: uuid.UUID,
                     detail=f"line {key}: raw_name is required when"
                            " line_id is null")
             effective_raw = raw_input or existing_row[2]
-            if not _fits_receipt_numeric(cl.quantity) or cl.quantity <= 0:
+            if not fits_numeric_10_2(cl.quantity) or cl.quantity <= 0:
                 raise HTTPException(
                     status_code=422,
                     detail=f"line {key}: quantity must be finite, > 0,"
@@ -804,7 +794,7 @@ def confirm_receipt(receipt_id: uuid.UUID,
                 raise HTTPException(
                     status_code=422,
                     detail=f"line {key}: unit must be at most 20 characters")
-            if not _fits_receipt_numeric(cl.price):
+            if not fits_numeric_10_2(cl.price):
                 raise HTTPException(
                     status_code=422,
                     detail=f"line {key}: price must be finite, have at most"
