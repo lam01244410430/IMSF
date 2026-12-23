@@ -32,6 +32,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth import Identity, require_auth, require_household_member_403
 from app.db import get_engine
+from app.numeric_validation import fits_numeric_10_2
 
 router = APIRouter(prefix="/api/v2/shopping-lists",
                    tags=["shopping-lists"])
@@ -215,10 +216,11 @@ def _validate_item_amount(amount: Decimal | None) -> None:
     if not amount.is_finite() or amount <= 0:
         raise HTTPException(status_code=400,
                             detail="amount must be > 0")
-    if amount != amount.quantize(Decimal("0.01")):
+    if not fits_numeric_10_2(amount):
         raise HTTPException(
             status_code=400,
-            detail="amount must have at most 2 decimal places")
+            detail="amount must have at most 2 decimal places and fit"
+                   " Numeric(10, 2)")
 
 
 def _validate_item_unit(unit: str | None) -> None:

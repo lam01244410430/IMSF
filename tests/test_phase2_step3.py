@@ -612,6 +612,11 @@ def test_shopping_list_item_write_validation(db_engine):
                     headers=SERVICE_HEADERS)
     assert r.status_code == 400, r.text
     assert "2 decimal places" in r.json()["detail"]
+    r = client.post(f"/api/v2/shopping-lists/{lid}/items",
+                    json={"raw_name": "Muối", "amount": 100000000},
+                    headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+    assert "Numeric(10, 2)" in r.json()["detail"]
     # Two decimals are accepted exactly.
     r = client.post(f"/api/v2/shopping-lists/{lid}/items",
                     json={"raw_name": "Muối", "amount": 0.01},
@@ -623,6 +628,9 @@ def test_shopping_list_item_write_validation(db_engine):
     # 400 rather than surfacing as a database error.
     r = client.patch(f"/api/v2/shopping-lists/{lid}/items/{item_id}",
                      json={"amount": 0.005}, headers=SERVICE_HEADERS)
+    assert r.status_code == 400, r.text
+    r = client.patch(f"/api/v2/shopping-lists/{lid}/items/{item_id}",
+                     json={"amount": 100000000}, headers=SERVICE_HEADERS)
     assert r.status_code == 400, r.text
     r = client.post(f"/api/v2/shopping-lists/{lid}/items",
                     json={"raw_name": "Gạo", "unit": "x" * 21},
