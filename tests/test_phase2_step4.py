@@ -416,6 +416,58 @@ def test_equipment_text_schema_bounds(db_engine):
     assert get_equipment(eq["id"]).json()["type"] == original["type"]
 
 
+def test_equipment_integer_schema_and_date_overflows(db_engine):
+    hid = mk_household()
+
+    for field in ("usage_per_week", "maintenance_interval_days"):
+        r = client.post("/api/v2/equipments",
+                        json={"household_id": hid, "type": "air_conditioner",
+                              field: 2147483648},
+                        headers=SERVICE_HEADERS)
+        assert r.status_code == 422, r.text
+    assert list_equipments(hid) == []
+
+    eq = mk_equipment(hid)
+    eid = eq["id"]
+    for field in ("usage_per_week", "maintenance_interval_days",
+                  "household_size"):
+        r = client.patch(f"/api/v2/equipments/{eid}",
+                         json={field: 2147483648},
+                         headers=SERVICE_HEADERS)
+        assert r.status_code == 422, r.text
+    unchanged = get_equipment(eid).json()
+    assert unchanged["usage_per_week"] is None
+    assert unchanged["maintenance_interval_days"] is None
+    assert unchanged["household_size"] is None
+
+    # Even a value that fits PostgreSQL integer can be too large for a
+    # Python date. The maintenance request must fail before writing its
+    # log or touching the equipment dates.
+    huge = mk_equipment(hid, maintenance_interval_days=2147483647)
+    r = log_maintenance(huge["id"])
+    assert r.status_code == 422, r.text
+    assert "maintenance_interval_days is too large" in r.json()["detail"]
+    assert count_logs(db_engine, huge["id"]) == 0
+    got_huge = get_equipment(huge["id"]).json()
+    assert got_huge["last_maintained_at"] is None
+    assert got_huge["next_maintenance_date"] is None
+
+    # The same overflow is rejected when PATCH recomputes an existing
+    # schedule, leaving the stored interval and dates unchanged.
+    r = log_maintenance(eid)
+    assert r.status_code == 201, r.text
+    before = get_equipment(eid).json()
+    r = client.patch(f"/api/v2/equipments/{eid}",
+                     json={"maintenance_interval_days": 2147483647},
+                     headers=SERVICE_HEADERS)
+    assert r.status_code == 422, r.text
+    assert "maintenance_interval_days is too large" in r.json()["detail"]
+    after = get_equipment(eid).json()
+    assert after["maintenance_interval_days"] == \
+        before["maintenance_interval_days"]
+    assert after["next_maintenance_date"] == before["next_maintenance_date"]
+
+
 def test_maintenance_cost_numeric_bounds(db_engine):
     hid = mk_household()
     eq = mk_equipment(hid, maintenance_interval_days=90)
