@@ -1,6 +1,7 @@
 """Receipt endpoints (design §5.1, including POST .../confirm — Step 3).
 
-- POST /api/v2/receipts: multipart image (jpg/png/webp, <= 10MB),
+- POST /api/v2/receipts: multipart validated image bytes (real jpg/png/webp
+  matching the extension, buffered with a hard 10MB in-memory cap),
   household_id, optional store_name / purchased_at. Saves the image to
   durable object storage when configured, otherwise to
   /var/lib/imsf/receipts/{household_id}/{receipt_id}.{ext} (dirs
@@ -43,6 +44,7 @@
 """
 
 import hashlib
+import io
 import json
 import logging
 import os
@@ -55,6 +57,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from PIL import Image, UnidentifiedImageError
 from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -82,6 +85,25 @@ router = APIRouter(prefix="/api/v2/receipts", tags=["receipts"])
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 ALLOWED_EXT = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".png": "image/png", ".webp": "image/webp"}
+EXPECTED_IMAGE_FORMAT = {".jpg": "JPEG", ".jpeg": "JPEG",
+                         ".png": "PNG", ".webp": "WEBP"}
+
+
+def validate_receipt_image(content: bytes, ext: str) -> bool:
+    """Return whether bytes are a bounded image matching the claimed extension."""
+    try:
+        with Image.open(io.BytesIO(content)) as probe:
+            detected = probe.format
+            width, height = probe.size
+            if width < 1 or height < 1:
+                return False
+            max_pixels = Image.MAX_IMAGE_PIXELS or 0
+            if max_pixels and width * height > max_pixels:
+                return False
+            probe.verify()
+    except (UnidentifiedImageError, OSError, ValueError):
+        return False
+    return detected == EXPECTED_IMAGE_FORMAT[ext]
 
 
 def _receipt_worker_enabled() -> bool:
@@ -282,12 +304,17 @@ async def upload_receipt(
         raise HTTPException(
             status_code=400,
             detail="Image must be jpg, png or webp")
-    content = await image.read()
+    content = await image.read(MAX_IMAGE_BYTES + 1)
     if len(content) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=400,
                             detail="Image exceeds 10MB")
     if not content:
         raise HTTPException(status_code=400, detail="Empty image")
+    if not validate_receipt_image(content, ext):
+        raise HTTPException(
+            status_code=400,
+            detail="Image must be a valid jpg, png or webp file matching"
+                   " its extension")
 
     # Idempotency: same key + household within 24h -> same receipt. Redis is
     # the fast path; the database hash + unique index is the atomic authority
